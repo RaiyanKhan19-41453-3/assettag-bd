@@ -6,6 +6,7 @@ using System.Text.Json;
 using AssetTagBD.Application.Common.Interfaces;
 using AssetTagBD.Application.Common.Models;
 using AssetTagBD.Application.Features.AuditCampaigns;
+using AssetTagBD.Application.Features.Escalations;
 using AssetTagBD.Application.Features.Integrations;
 using AssetTagBD.Application.Features.Reports;
 using AssetTagBD.Domain.Entities;
@@ -79,6 +80,7 @@ public sealed class ExpansionWorker : BackgroundService
                 {
                     await GenerateRemindersAsync(db, tenantId, cancellationToken);
                     await GenerateRecurringTicketsAsync(db, cancellationToken);
+                    await EvaluateEscalationsAsync(db, tenantId, cancellationToken);
                 }
                 finally
                 {
@@ -233,6 +235,129 @@ public sealed class ExpansionWorker : BackgroundService
                     db.Entry(asset).State = Microsoft.EntityFrameworkCore.EntityState.Detached;
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// SLA sweep. The unique index on (TenantId, EntityType, EntityId, Level)
+    /// makes each level idempotent; a duplicate insert is caught per record so
+    /// one racing replica can never suppress the remaining escalations.
+    /// </summary>
+    private async Task EvaluateEscalationsAsync(
+        AppDbContext db, Guid tenantId, CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        var policies = await db.EscalationPolicies.AsNoTracking()
+            .Where(x => x.IsActive).ToListAsync(cancellationToken);
+        if (policies.Count == 0) return;
+
+        foreach (var policy in policies)
+        {
+            try
+            {
+                var entityType = EscalationTypes.Normalize(policy.EntityType);
+                List<(Guid Id, DateTime? Due)> candidates;
+                if (entityType == EscalationTypes.Maintenance)
+                {
+                    candidates = await db.MaintenanceLogs.AsNoTracking()
+                        .Where(x => x.Status != MaintenanceStatus.Resolved && x.DueDate != null)
+                        .Select(x => new ValueTuple<Guid, DateTime?>(x.Id, x.DueDate))
+                        .ToListAsync(cancellationToken);
+                }
+                else if (entityType == EscalationTypes.AssetRequest)
+                {
+                    candidates = await db.AssetRequests.AsNoTracking()
+                        .Where(x => x.Status == AssetRequestStatus.Pending && x.NeededBy != null)
+                        .Select(x => new ValueTuple<Guid, DateTime?>(x.Id, x.NeededBy))
+                        .ToListAsync(cancellationToken);
+                }
+                else
+                {
+                    continue;
+                }
+
+                var notifiedUserId = await ResolveNotifiedUserAsync(
+                    db, policy.EscalateToUserId, now, cancellationToken);
+
+                foreach (var candidate in candidates)
+                {
+                    if (!candidate.Due.HasValue) continue;
+                    var due = candidate.Due.Value;
+
+                    if (now >= due.AddHours(-policy.WarningHours))
+                    {
+                        await RaiseEscalationAsync(db, tenantId, policy.Name, entityType, candidate.Id,
+                            "Warning", notifiedUserId, now, cancellationToken);
+                    }
+                    if (now >= due.AddHours(policy.BreachHours))
+                    {
+                        await RaiseEscalationAsync(db, tenantId, policy.Name, entityType, candidate.Id,
+                            "Breach", notifiedUserId, now, cancellationToken);
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(exception,
+                    "Escalation policy {PolicyId} failed for tenant {TenantId}.", policy.Id, tenantId);
+            }
+        }
+    }
+
+    private static async Task<Guid> ResolveNotifiedUserAsync(
+        AppDbContext db, Guid escalateToUserId, DateTime now, CancellationToken cancellationToken) =>
+        await db.Delegations.AsNoTracking()
+            .Where(x => x.IsActive && x.FromUserId == escalateToUserId &&
+                        x.StartsAt <= now && x.EndsAt >= now)
+            .OrderByDescending(x => x.StartsAt)
+            .Select(x => (Guid?)x.ToUserId)
+            .FirstOrDefaultAsync(cancellationToken) ?? escalateToUserId;
+
+    private static async Task RaiseEscalationAsync(
+        AppDbContext db, Guid tenantId, string policyName, string entityType, Guid entityId,
+        string level, Guid? notifiedUserId, DateTime now, CancellationToken cancellationToken)
+    {
+        if (await db.EscalationRecords.AnyAsync(x =>
+                x.EntityType == entityType && x.EntityId == entityId && x.Level == level,
+                cancellationToken))
+        {
+            return;
+        }
+
+        var record = new EscalationRecord
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            EntityType = entityType,
+            EntityId = entityId,
+            Level = level,
+            NotifiedUserId = notifiedUserId,
+            CreatedAt = now
+        };
+        var notification = new Notification
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            UserId = notifiedUserId,
+            Type = NotificationType.System,
+            EntityType = entityType,
+            EntityId = entityId,
+            Title = level == "Breach" ? "SLA breach" : "SLA warning",
+            Body = Truncate($"{policyName}: {entityType} {entityId} reached the {level} SLA threshold.", 2000),
+            CreatedAt = now
+        };
+
+        await db.EscalationRecords.AddAsync(record, cancellationToken);
+        await db.Notifications.AddAsync(notification, cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Another replica won the unique-index race. Discard only this pair.
+            db.Entry(record).State = Microsoft.EntityFrameworkCore.EntityState.Detached;
+            db.Entry(notification).State = Microsoft.EntityFrameworkCore.EntityState.Detached;
         }
     }
 

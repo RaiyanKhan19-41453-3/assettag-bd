@@ -60,6 +60,12 @@ public static class DependencyInjection
         services.AddScoped<IOutboxRepository, OutboxRepository>();
         services.AddScoped<IAssetExpansionRepository, AssetExpansionRepository>();
         services.AddScoped<IScheduledReportRepository, ScheduledReportRepository>();
+        services.AddScoped<IEscalationPolicyRepository, EscalationPolicyRepository>();
+        services.AddScoped<IDelegationRepository, DelegationRepository>();
+        services.AddScoped<IEscalationRecordRepository, EscalationRecordRepository>();
+        services.AddScoped<IHrisSyncRunRepository, HrisSyncRunRepository>();
+        services.AddScoped<IWarrantyClaimRepository, WarrantyClaimRepository>();
+        services.AddScoped<IRepairRecordRepository, RepairRecordRepository>();
         services.AddScoped<IReportWriter, ReportWriter>();
         services.AddScoped<ITotpService, TotpService>();
         services.AddSingleton<IWebhookSigner, WebhookSigner>();

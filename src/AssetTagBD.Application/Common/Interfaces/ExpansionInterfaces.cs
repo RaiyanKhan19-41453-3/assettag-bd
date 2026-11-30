@@ -182,3 +182,40 @@ public interface IScheduledReportRepository : IRepository<ScheduledReport>
     Task<IReadOnlyList<ScheduledReport>> GetDueAsync(
         DateTime asOf, CancellationToken cancellationToken = default);
 }
+
+// --- SLA, delegation, HRIS and vendor-service expansion -----------------------
+
+public interface IEscalationPolicyRepository : IRepository<EscalationPolicy>
+{
+    Task<IReadOnlyList<EscalationPolicy>> GetActiveAsync(CancellationToken cancellationToken = default);
+}
+
+public interface IDelegationRepository : IRepository<Delegation>
+{
+    /// <summary>The active stand-in for a user at a point in time, if any.</summary>
+    Task<Delegation?> GetActiveForUserAsync(
+        Guid fromUserId, DateTime asOf, CancellationToken cancellationToken = default);
+}
+
+public interface IEscalationRecordRepository : IRepository<EscalationRecord>
+{
+    Task<bool> ExistsAsync(
+        string entityType, Guid entityId, string level, CancellationToken cancellationToken = default);
+}
+
+public interface IHrisSyncRunRepository : IRepository<HrisSyncRun>;
+
+public interface IWarrantyClaimRepository : IRepository<WarrantyClaim>
+{
+    Task<IReadOnlyList<WarrantyClaim>> GetForAssetAsync(
+        Guid assetId, CancellationToken cancellationToken = default);
+
+    Task<bool> ClaimNumberExistsAsync(
+        string claimNumber, Guid? exceptId, CancellationToken cancellationToken = default);
+}
+
+public interface IRepairRecordRepository : IRepository<RepairRecord>
+{
+    Task<IReadOnlyList<RepairRecord>> GetForAssetAsync(
+        Guid assetId, CancellationToken cancellationToken = default);
+}

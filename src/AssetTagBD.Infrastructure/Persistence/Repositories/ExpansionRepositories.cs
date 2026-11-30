@@ -264,3 +264,58 @@ public sealed class AssetExpansionRepository : Repository<Asset>, IAssetExpansio
             .Where(m => m.Status != MaintenanceStatus.Resolved && m.DueDate != null && m.DueDate <= asOf)
             .ToListAsync(ct);
 }
+
+public sealed class EscalationPolicyRepository : Repository<EscalationPolicy>, IEscalationPolicyRepository
+{
+    public EscalationPolicyRepository(AppDbContext context) : base(context) { }
+
+    public async Task<IReadOnlyList<EscalationPolicy>> GetActiveAsync(CancellationToken ct) =>
+        await Set.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name).ToListAsync(ct);
+}
+
+public sealed class DelegationRepository : Repository<Delegation>, IDelegationRepository
+{
+    public DelegationRepository(AppDbContext context) : base(context) { }
+
+    public async Task<Delegation?> GetActiveForUserAsync(
+        Guid fromUserId, DateTime asOf, CancellationToken ct) =>
+        await Set.AsNoTracking()
+            .Where(x => x.IsActive && x.FromUserId == fromUserId &&
+                        x.StartsAt <= asOf && x.EndsAt >= asOf)
+            .OrderByDescending(x => x.StartsAt)
+            .FirstOrDefaultAsync(ct);
+}
+
+public sealed class EscalationRecordRepository : Repository<EscalationRecord>, IEscalationRecordRepository
+{
+    public EscalationRecordRepository(AppDbContext context) : base(context) { }
+
+    public Task<bool> ExistsAsync(string entityType, Guid entityId, string level, CancellationToken ct) =>
+        Set.AnyAsync(x => x.EntityType == entityType && x.EntityId == entityId && x.Level == level, ct);
+}
+
+public sealed class HrisSyncRunRepository : Repository<HrisSyncRun>, IHrisSyncRunRepository
+{
+    public HrisSyncRunRepository(AppDbContext context) : base(context) { }
+}
+
+public sealed class WarrantyClaimRepository : Repository<WarrantyClaim>, IWarrantyClaimRepository
+{
+    public WarrantyClaimRepository(AppDbContext context) : base(context) { }
+
+    public async Task<IReadOnlyList<WarrantyClaim>> GetForAssetAsync(Guid assetId, CancellationToken ct) =>
+        await Set.AsNoTracking().Where(x => x.AssetId == assetId)
+            .OrderByDescending(x => x.ClaimDate).ThenBy(x => x.Id).ToListAsync(ct);
+
+    public Task<bool> ClaimNumberExistsAsync(string claimNumber, Guid? exceptId, CancellationToken ct) =>
+        Set.AnyAsync(x => x.ClaimNumber.ToLower() == claimNumber.ToLower() && x.Id != exceptId, ct);
+}
+
+public sealed class RepairRecordRepository : Repository<RepairRecord>, IRepairRecordRepository
+{
+    public RepairRecordRepository(AppDbContext context) : base(context) { }
+
+    public async Task<IReadOnlyList<RepairRecord>> GetForAssetAsync(Guid assetId, CancellationToken ct) =>
+        await Set.AsNoTracking().Where(x => x.AssetId == assetId)
+            .OrderByDescending(x => x.SentDate).ThenBy(x => x.Id).ToListAsync(ct);
+}
