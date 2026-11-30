@@ -2,9 +2,40 @@ export type UserRole = 'SuperAdmin' | 'ITManager' | 'Employee'
 
 export type AssetCategory = 'Laptop' | 'Monitor' | 'Phone' | 'Furniture' | 'Other'
 
-export type AssetStatus = 'Available' | 'Assigned' | 'UnderMaintenance' | 'Retired'
+export type AssetStatus = 'Available' | 'Assigned' | 'UnderMaintenance' | 'Retired' | 'Disposed'
 
 export type MaintenanceStatus = 'Reported' | 'InProgress' | 'Resolved'
+
+export type AuditCampaignStatus = 'Draft' | 'InProgress' | 'Completed' | 'Cancelled'
+
+export type AuditItemStatus = 'Pending' | 'Found' | 'Missing' | 'Damaged'
+
+export type AssetRequestStatus = 'Pending' | 'Approved' | 'Rejected' | 'Fulfilled'
+
+export type NotificationType =
+  | 'AssignmentDue'
+  | 'WarrantyExpiry'
+  | 'MaintenanceDue'
+  | 'Audit'
+  | 'System'
+  | 'Request'
+
+export type CustomFieldType = 'Text' | 'Number' | 'Date' | 'Boolean' | 'Select'
+
+export type WebhookEvent =
+  | 'AssetCreated'
+  | 'AssetAssigned'
+  | 'AssetReturned'
+  | 'MaintenanceReported'
+  | 'MaintenanceResolved'
+  | 'AuditCompleted'
+
+export type ReportFormat = 'xlsx' | 'csv'
+
+/** Values are kept permissive: the backend DTO may expose either shape. */
+export type CustomFieldValues =
+  | Array<{ definitionId?: string; key?: string; name?: string; value?: string | null }>
+  | Record<string, string | null>
 
 export interface User {
   id: string
@@ -12,6 +43,8 @@ export interface User {
   email: string
   role: UserRole
   department?: string | null
+  departmentId?: string | null
+  twoFactorEnabled?: boolean
 }
 
 export interface AuthResponse {
@@ -53,6 +86,20 @@ export interface Asset {
   currentAssigneeName?: string | null
   assignedDate?: string | null
   qrCodeBase64?: string | null
+  barcode?: string | null
+  purchaseCost?: number | null
+  vendorId?: string | null
+  vendorName?: string | null
+  locationId?: string | null
+  locationName?: string | null
+  departmentId?: string | null
+  departmentName?: string | null
+  usefulLifeMonths?: number | null
+  disposedAt?: string | null
+  disposalReason?: string | null
+  dueDate?: string | null
+  currentAssignmentDueDate?: string | null
+  customFieldValues?: CustomFieldValues | null
 }
 
 export interface Assignment {
@@ -67,6 +114,9 @@ export interface Assignment {
   assignedDate: string
   returnedDate?: string | null
   conditionNotes?: string | null
+  dueDate?: string | null
+  handoverSignatureDataUrl?: string | null
+  signedAt?: string | null
 }
 
 export interface MaintenanceLog {
@@ -79,6 +129,8 @@ export interface MaintenanceLog {
   status: MaintenanceStatus
   createdAt: string
   resolvedAt?: string | null
+  scheduleId?: string | null
+  dueDate?: string | null
 }
 
 export interface Activity {
@@ -97,6 +149,19 @@ export interface DashboardSummary {
   activeAssignments: number
   openMaintenanceTickets: number
   recentActivity: Activity[]
+  bookValue?: number | null
+  disposedAssets?: number
+}
+
+export interface DashboardAlert {
+  id: string
+  type?: string
+  title: string
+  message?: string | null
+  severity?: 'Info' | 'Warning' | 'Critical' | string
+  assetId?: string | null
+  dueDate?: string | null
+  createdAt?: string
 }
 
 export interface ApiErrorResponse {
@@ -109,6 +174,7 @@ export interface ApiErrorResponse {
 export interface LoginRequest {
   email: string
   password: string
+  code?: string
 }
 
 export interface SignupCompanyRequest {
@@ -124,6 +190,7 @@ export interface RegisterRequest {
   password: string
   role: UserRole
   department?: string | null
+  departmentId?: string | null
 }
 
 export interface CreateAssetRequest {
@@ -133,6 +200,13 @@ export interface CreateAssetRequest {
   serialNumber?: string | null
   purchaseDate: string
   warrantyExpiryDate?: string | null
+  purchaseCost?: number | null
+  vendorId?: string | null
+  locationId?: string | null
+  departmentId?: string | null
+  barcode?: string | null
+  usefulLifeMonths?: number | null
+  customFieldValues?: CustomFieldValues | null
 }
 
 export interface UpdateAssetRequest extends CreateAssetRequest {
@@ -143,6 +217,8 @@ export interface AssignAssetRequest {
   assetId: string
   assignedToUserId: string
   conditionNotes?: string | null
+  dueDate?: string | null
+  signatureDataUrl?: string | null
 }
 
 export interface ReturnAssetRequest {
@@ -150,9 +226,33 @@ export interface ReturnAssetRequest {
   conditionNotes?: string | null
 }
 
+export interface TransferAssetRequest {
+  toUserId: string
+  conditionNotes?: string | null
+  signatureDataUrl?: string | null
+  dueDate?: string | null
+}
+
+export interface DisposeAssetRequest {
+  reason: string
+  disposedAt?: string | null
+}
+
 export interface CreateMaintenanceLogRequest {
   assetId: string
   issueDescription: string
+}
+
+export interface AssetFile {
+  id: string
+  assetId?: string
+  fileName: string
+  contentType?: string
+  sizeBytes?: number
+  kind?: string
+  uploadedByUserId?: string
+  uploadedAt?: string
+  url?: string | null
 }
 
 export interface AuditEntry {
@@ -184,8 +284,225 @@ export interface AssetFilters {
   category?: AssetCategory
   status?: AssetStatus
   search?: string
+  locationId?: string
+  departmentId?: string
+  vendorId?: string
+  minCost?: number
+  maxCost?: number
   pageNumber?: number
   pageSize?: number
   sortBy?: string
   descending?: boolean
+}
+
+export interface Location {
+  id: string
+  name: string
+  code?: string | null
+  address?: string | null
+  parentId?: string | null
+  isActive?: boolean
+}
+
+export interface Department {
+  id: string
+  name: string
+  code?: string | null
+  isActive?: boolean
+}
+
+export interface Vendor {
+  id: string
+  name: string
+  contactEmail?: string | null
+  phone?: string | null
+  address?: string | null
+}
+
+export interface NamedEntityRequest {
+  name: string
+  code?: string | null
+  address?: string | null
+  parentId?: string | null
+  isActive?: boolean
+  contactEmail?: string | null
+  phone?: string | null
+}
+
+export interface CustomFieldDefinition {
+  id: string
+  name: string
+  key: string
+  fieldType: CustomFieldType
+  optionsJson?: string | null
+  isRequired?: boolean
+  isActive?: boolean
+  category?: AssetCategory | null
+}
+
+export interface CreateCustomFieldRequest {
+  name: string
+  key: string
+  fieldType: CustomFieldType
+  optionsJson?: string | null
+  isRequired?: boolean
+  isActive?: boolean
+  category?: AssetCategory | null
+}
+
+export interface Notification {
+  id: string
+  title: string
+  body: string
+  type: NotificationType | string
+  isRead: boolean
+  createdAt: string
+  userId?: string | null
+  entityType?: string | null
+  entityId?: string | null
+}
+
+export interface UnreadCount {
+  count: number
+}
+
+export interface AuditCampaign {
+  id: string
+  name: string
+  status: AuditCampaignStatus | string
+  startedAt?: string | null
+  completedAt?: string | null
+  notes?: string | null
+  createdByUserId?: string
+  createdByName?: string | null
+  totalItems?: number
+  countedItems?: number
+  missingItems?: number
+  createdAt?: string
+}
+
+export interface AuditCampaignItem {
+  id: string
+  campaignId?: string
+  assetId?: string
+  assetTag?: string | null
+  assetName?: string | null
+  status: AuditItemStatus | string
+  countedAt?: string | null
+  countedByName?: string | null
+  notes?: string | null
+}
+
+export interface AuditCampaignDetail extends AuditCampaign {
+  items: AuditCampaignItem[]
+}
+
+export interface CountAssetRequest {
+  assetTag: string
+  status: AuditItemStatus
+  notes?: string | null
+}
+
+export interface AssetRequest {
+  id: string
+  requestedByUserId?: string
+  requestedByName?: string | null
+  category?: AssetCategory | null
+  description: string
+  neededBy?: string | null
+  status: AssetRequestStatus | string
+  reviewedByUserId?: string | null
+  reviewedAt?: string | null
+  decisionNotes?: string | null
+  createdAssetId?: string | null
+  signatureDataUrl?: string | null
+  createdAt?: string
+}
+
+export interface SubmitAssetRequest {
+  category?: AssetCategory | null
+  description: string
+  neededBy?: string | null
+  signatureDataUrl?: string | null
+}
+
+export interface DecisionRequest {
+  decisionNotes?: string | null
+}
+
+export interface MaintenanceSchedule {
+  id: string
+  assetId: string
+  assetTag?: string | null
+  assetName?: string | null
+  title: string
+  intervalDays: number
+  nextDueDate: string
+  isActive?: boolean
+  lastGeneratedAt?: string | null
+}
+
+export interface CreateMaintenanceScheduleRequest {
+  assetId: string
+  title: string
+  intervalDays: number
+  nextDueDate: string
+  isActive?: boolean
+}
+
+export interface UpdateMaintenanceScheduleRequest extends Partial<CreateMaintenanceScheduleRequest> {}
+
+export interface ApiKey {
+  id: string
+  name: string
+  prefix?: string
+  createdAt?: string
+  revokedAt?: string | null
+  lastUsedAt?: string | null
+  createdByUserId?: string
+}
+
+export interface ApiKeyResult extends ApiKey {
+  /** Only returned once, at creation time. */
+  key?: string
+}
+
+export interface Webhook {
+  id: string
+  name: string
+  url: string
+  eventsCsv?: string
+  isActive?: boolean
+  secret?: string
+  createdAt?: string
+}
+
+export interface WebhookDelivery {
+  id: string
+  webhookId?: string
+  eventType: string
+  payloadJson?: string | null
+  statusCode?: number | null
+  success: boolean
+  attemptedAt?: string
+}
+
+export interface SavedView {
+  id: string
+  userId?: string
+  name: string
+  filtersJson: string
+  isShared?: boolean
+}
+
+export interface TwoFactorEnrollResult {
+  secret?: string
+  qrCodeUri?: string | null
+  qrCodeBase64?: string | null
+  manualEntryKey?: string | null
+  recoveryCodes?: string[]
+}
+
+export interface TwoFactorVerifyRequest {
+  code: string
 }

@@ -11,7 +11,7 @@ export function useInviteUser() {
     mutationFn: (data: RegisterRequest) => authService.register(data),
     onSuccess: (response) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.users.all })
-      toast.success(`Invited ${response.user.fullName}`)
+      toast.success(`Invited ${response.fullName}`)
     },
     onError: (error: unknown) => toast.error(getErrorMessage(error))
   })

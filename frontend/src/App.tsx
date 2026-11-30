@@ -5,18 +5,35 @@ import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { LoadingSpinner } from './components/common/LoadingSpinner'
 import { AppLayout } from './components/layout/AppLayout'
 import { useAuth } from './context/AuthContext'
+import { ApiKeysPage } from './pages/ApiKeysPage'
 import { AssetDetailPage } from './pages/AssetDetailPage'
+import { AssetRequestsPage } from './pages/AssetRequestsPage'
+import { AuditCampaignDetailPage } from './pages/AuditCampaignDetailPage'
+import { AuditCampaignsPage } from './pages/AuditCampaignsPage'
 import { AuditPage } from './pages/AuditPage'
 import { AssetsPage } from './pages/AssetsPage'
+import { CustomFieldsPage } from './pages/CustomFieldsPage'
 import { DashboardPage } from './pages/DashboardPage'
+import { DepartmentsPage } from './pages/DepartmentsPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { LabelsPage } from './pages/LabelsPage'
+import { LocationsPage } from './pages/LocationsPage'
 import { LoginPage } from './pages/LoginPage'
+import { MaintenanceCalendarPage } from './pages/MaintenanceCalendarPage'
+import { MaintenanceSchedulesPage } from './pages/MaintenanceSchedulesPage'
 import { MyAssetsPage } from './pages/MyAssetsPage'
+import { NotificationsPage } from './pages/NotificationsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { PrivacyPage } from './pages/PrivacyPage'
+import { ReportsPage } from './pages/ReportsPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
+import { SavedViewsPage } from './pages/SavedViewsPage'
+import { SecuritySettingsPage } from './pages/SecuritySettingsPage'
 import { SignupCompanyPage } from './pages/SignupCompanyPage'
 import { TeamPage } from './pages/TeamPage'
+import { TermsPage } from './pages/TermsPage'
+import { VendorsPage } from './pages/VendorsPage'
+import { WebhooksPage } from './pages/WebhooksPage'
 
 // html5-qrcode is large and only needed on the scanner route.
 const ScannerPage = lazy(() =>
@@ -61,6 +78,8 @@ export default function App() {
       <Route path="/signup" element={<SignupRoute />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/terms" element={<TermsPage />} />
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
@@ -71,6 +90,12 @@ export default function App() {
           <Route path="/assets/:id" element={<AssetDetailPage />} />
           <Route path="/labels" element={<LabelsPage />} />
 
+          {/* Available to every signed-in user. */}
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/asset-requests" element={<AssetRequestsPage />} />
+          <Route path="/saved-views" element={<SavedViewsPage />} />
+          <Route path="/security" element={<SecuritySettingsPage />} />
+
           <Route element={<ProtectedRoute allowedRoles={['ITManager', 'SuperAdmin']} />}>
             <Route
               path="/scan"
@@ -80,14 +105,22 @@ export default function App() {
                 </Suspense>
               }
             />
+            <Route path="/audit" element={<AuditPage />} />
+            <Route path="/audit-campaigns" element={<AuditCampaignsPage />} />
+            <Route path="/audit-campaigns/:id" element={<AuditCampaignDetailPage />} />
+            <Route path="/locations" element={<LocationsPage />} />
+            <Route path="/departments" element={<DepartmentsPage />} />
+            <Route path="/vendors" element={<VendorsPage />} />
+            <Route path="/maintenance-schedules" element={<MaintenanceSchedulesPage />} />
+            <Route path="/maintenance-calendar" element={<MaintenanceCalendarPage />} />
+            <Route path="/reports" element={<ReportsPage />} />
           </Route>
 
           <Route element={<ProtectedRoute allowedRoles={['SuperAdmin']} />}>
             <Route path="/team" element={<TeamPage />} />
-          </Route>
-
-          <Route element={<ProtectedRoute allowedRoles={['SuperAdmin', 'ITManager']} />}>
-            <Route path="/audit" element={<AuditPage />} />
+            <Route path="/custom-fields" element={<CustomFieldsPage />} />
+            <Route path="/api-keys" element={<ApiKeysPage />} />
+            <Route path="/webhooks" element={<WebhooksPage />} />
           </Route>
 
           <Route path="*" element={<NotFoundPage />} />

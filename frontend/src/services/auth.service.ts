@@ -4,7 +4,6 @@ import type {
   ForgotPasswordRequest,
   ForgotPasswordResponse,
   LoginRequest,
-  RefreshRequest,
   RegisterRequest,
   ResetPasswordRequest,
   SignupCompanyRequest,
@@ -12,20 +11,26 @@ import type {
 } from '../types'
 
 export const authService = {
-  login: async (data: LoginRequest): Promise<AuthResponse> =>
-    (await api.post<AuthResponse>('/auth/login', data)).data,
+  /** BFF login: auth cookies are set by the server, only the user is returned. */
+  login: async (data: LoginRequest): Promise<User> =>
+    (await api.post<User>('/auth/cookie-login', data)).data,
 
-  signupCompany: async (data: SignupCompanyRequest): Promise<AuthResponse> =>
-    (await api.post<AuthResponse>('/auth/signup-company', data)).data,
+  signupCompany: async (data: SignupCompanyRequest): Promise<User> => {
+    // The signup response may carry legacy tokens, which we deliberately ignore.
+    // Establish the cookie session with the freshly created admin credentials.
+    await api.post<AuthResponse | User>('/auth/signup-company', data)
+    return authService.login({ email: data.adminEmail, password: data.password })
+  },
 
-  register: async (data: RegisterRequest): Promise<AuthResponse> =>
-    (await api.post<AuthResponse>('/auth/register', data)).data,
+  register: async (data: RegisterRequest): Promise<User> =>
+    (await api.post<User>('/auth/register', data)).data,
 
-  refresh: async (refreshToken: string): Promise<AuthResponse> =>
-    (await api.post<AuthResponse>('/auth/refresh', { refreshToken } satisfies RefreshRequest)).data,
+  /** Rotates auth cookies; no token is handled by the client. */
+  refresh: async (): Promise<User> =>
+    (await rawApi.post<User>('/auth/cookie-refresh')).data,
 
-  revoke: async (refreshToken: string): Promise<void> => {
-    await rawApi.post('/auth/revoke', { refreshToken } satisfies RefreshRequest)
+  revoke: async (): Promise<void> => {
+    await rawApi.post('/auth/cookie-logout')
   },
 
   forgotPassword: async (email: string): Promise<ForgotPasswordResponse> =>

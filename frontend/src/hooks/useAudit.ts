@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { auditService } from '../services/audit.service'
+import { queryKeys } from '../services/queryKeys'
 
 export function useAudit(pageSize = 20) {
   const [pageNumber, setPageNumber] = useState(1)
 
   const query = useQuery({
-    queryKey: ['audit', pageNumber, pageSize] as const,
+    queryKey: queryKeys.audit.list(pageNumber, pageSize),
     queryFn: () => auditService.list(pageNumber, pageSize)
   })
 

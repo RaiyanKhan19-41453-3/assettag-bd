@@ -20,11 +20,11 @@ export function LabelsPage() {
     <div className="space-y-5">
       <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <Link to="/assets" className="inline-flex items-center gap-1.5 text-sm text-brand-600 hover:underline">
+          <Link to="/assets" className="inline-flex items-center gap-1.5 text-sm text-brand-600 dark:text-brand-300 hover:underline">
             <ArrowLeft className="h-4 w-4" /> Back to assets
           </Link>
-          <h1 className="mt-2 text-2xl font-bold text-slate-900">Print QR labels</h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <h1 className="mt-2 text-2xl font-bold text-slate-900 dark:text-slate-100">Print QR labels</h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             {assets?.length ?? 0} label{assets?.length === 1 ? '' : 's'} ready for an A4 sheet.
           </p>
         </div>
@@ -34,7 +34,7 @@ export function LabelsPage() {
       </div>
 
       {tags.length === 0 && (
-        <div className="card p-8 text-center text-sm text-slate-500">
+        <div className="card p-8 text-center text-sm text-slate-500 dark:text-slate-400">
           No assets selected. Select assets in the asset list first.
         </div>
       )}
@@ -53,7 +53,7 @@ export function LabelsPage() {
       )}
 
       {!isLoading && !isError && assets?.length === 0 && tags.length > 0 && (
-        <div className="card p-8 text-center text-sm text-slate-500">No assets matched the selected tags.</div>
+        <div className="card p-8 text-center text-sm text-slate-500 dark:text-slate-400">No assets matched the selected tags.</div>
       )}
 
       {assets && assets.length > 0 && (

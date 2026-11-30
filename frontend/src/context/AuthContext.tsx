@@ -8,7 +8,7 @@ import {
 } from 'react'
 import type { ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { REFRESH_TOKEN_KEY, TOKEN_KEY } from '../services/api'
+import { AUTH_EXPIRED_EVENT } from '../services/api'
 import { authService } from '../services/auth.service'
 import type { LoginRequest, SignupCompanyRequest, User, UserRole } from '../types'
 
@@ -29,15 +29,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true)
   const queryClient = useQueryClient()
 
-  // Restore the session from a stored JWT on first load.
+  // The BFF owns the session: restore it by asking the server who we are.
   useEffect(() => {
     let active = true
 
-    // With only a refresh token left, /auth/me still works: the 401 interceptor
-    // silently refreshes and retries the request.
-    if (!localStorage.getItem(TOKEN_KEY) && !localStorage.getItem(REFRESH_TOKEN_KEY)) {
-      setIsLoading(false)
-      return
+    const clearSession = () => {
+      setUser(null)
+      queryClient.clear()
     }
 
     authService
@@ -48,49 +46,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch(() => {
         // StrictMode runs this effect twice; a stale failure must not wipe a
         // session that a later attempt already restored.
-        if (!active) return
-        localStorage.removeItem(TOKEN_KEY)
-        localStorage.removeItem(REFRESH_TOKEN_KEY)
+        if (active) clearSession()
       })
       .finally(() => {
         if (active) setIsLoading(false)
       })
 
+    window.addEventListener(AUTH_EXPIRED_EVENT, clearSession)
     return () => {
       active = false
+      window.removeEventListener(AUTH_EXPIRED_EVENT, clearSession)
     }
-  }, [])
+  }, [queryClient])
 
   const login = useCallback(
     async (data: LoginRequest) => {
-      const response = await authService.login(data)
-      localStorage.setItem(TOKEN_KEY, response.token)
-      localStorage.setItem(REFRESH_TOKEN_KEY, response.refreshToken)
-      setUser(response.user)
+      const currentUser = await authService.login(data)
+      setUser(currentUser)
       queryClient.clear()
-      return response.user
+      return currentUser
     },
     [queryClient]
   )
 
   const signupCompany = useCallback(
     async (data: SignupCompanyRequest) => {
-      const response = await authService.signupCompany(data)
-      localStorage.setItem(TOKEN_KEY, response.token)
-      localStorage.setItem(REFRESH_TOKEN_KEY, response.refreshToken)
-      setUser(response.user)
+      const currentUser = await authService.signupCompany(data)
+      setUser(currentUser)
       queryClient.clear()
     },
     [queryClient]
   )
 
   const logout = useCallback(() => {
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY)
-    if (refreshToken) {
-      void authService.revoke(refreshToken).catch(() => undefined)
-    }
-    localStorage.removeItem(TOKEN_KEY)
-    localStorage.removeItem(REFRESH_TOKEN_KEY)
+    void authService.revoke().catch(() => undefined)
     setUser(null)
     queryClient.clear()
   }, [queryClient])

@@ -28,19 +28,19 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 px-4 py-10">
       <div className="w-full max-w-md card p-6 sm:p-8">
-        <Link to="/login" className="inline-flex items-center gap-1.5 text-sm text-brand-600 hover:underline">
+        <Link to="/login" className="inline-flex items-center gap-1.5 text-sm text-brand-600 dark:text-brand-300 hover:underline">
           <ArrowLeft className="h-4 w-4" /> Back to sign in
         </Link>
 
-        <h1 className="mt-5 text-2xl font-bold text-slate-900">Reset your password</h1>
-        <p className="mt-1.5 text-sm text-slate-500">
+        <h1 className="mt-5 text-2xl font-bold text-slate-900 dark:text-slate-100">Reset your password</h1>
+        <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
           Enter your work email and we'll send you a reset link.
         </p>
 
         {message && (
-          <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-sm text-emerald-700">
+          <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 dark:bg-emerald-900/20 px-3.5 py-3 text-sm text-emerald-700">
             {message}
             {devToken && (
               <p className="mt-2 text-xs">
@@ -57,7 +57,7 @@ export function ForgotPasswordPage() {
         )}
 
         {error && (
-          <div className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-700" role="alert">
+          <div className="mt-5 rounded-lg border border-red-200 bg-red-50 dark:bg-red-900/20 px-3.5 py-3 text-sm text-red-700" role="alert">
             {error}
           </div>
         )}

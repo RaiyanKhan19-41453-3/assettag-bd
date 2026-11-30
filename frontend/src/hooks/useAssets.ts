@@ -3,12 +3,29 @@ import toast from 'react-hot-toast'
 import { getErrorMessage } from '../services/api'
 import { assetsService } from '../services/assets.service'
 import { queryKeys } from '../services/queryKeys'
-import type { Asset, AssetFilters, CreateAssetRequest, ImportAssetsResult, UpdateAssetRequest } from '../types'
+import type {
+  Asset,
+  AssetFilters,
+  CreateAssetRequest,
+  DisposeAssetRequest,
+  ImportAssetsResult,
+  TransferAssetRequest,
+  UpdateAssetRequest
+} from '../types'
 
-export function useAssets(filters: AssetFilters = {}) {
+export function useAssets(filters: AssetFilters = {}, enabled = true) {
   return useQuery({
     queryKey: queryKeys.assets.list(filters),
-    queryFn: () => assetsService.list(filters)
+    queryFn: () => assetsService.list(filters),
+    enabled
+  })
+}
+
+export function useAdvancedAssets(filters: AssetFilters = {}, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.assets.advanced(filters),
+    queryFn: () => assetsService.advanced(filters),
+    enabled
   })
 }
 
@@ -29,11 +46,14 @@ export function useAssetByTag(tag: string | null) {
   })
 }
 
-function useInvalidateAssets() {
+/** Shared by every mutation that can change asset state or counts. */
+export function useInvalidateAssets() {
   const queryClient = useQueryClient()
   return () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.assets.all })
     void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.summary })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.alerts })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all })
   }
 }
 
@@ -80,6 +100,68 @@ export function useDeleteAsset() {
     onSuccess: () => {
       invalidate()
       toast.success('Asset deleted')
+    },
+    onError: (error: unknown) => toast.error(getErrorMessage(error))
+  })
+}
+
+export function useTransferAsset() {
+  const invalidate = useInvalidateAssets()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: TransferAssetRequest }) => assetsService.transfer(id, data),
+    onSuccess: () => {
+      invalidate()
+      void queryClient.invalidateQueries({ queryKey: queryKeys.assignments.all })
+      toast.success('Asset transferred')
+    },
+    onError: (error: unknown) => toast.error(getErrorMessage(error))
+  })
+}
+
+export function useDisposeAsset() {
+  const invalidate = useInvalidateAssets()
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: DisposeAssetRequest }) => assetsService.dispose(id, data),
+    onSuccess: () => {
+      invalidate()
+      toast.success('Asset disposed')
+    },
+    onError: (error: unknown) => toast.error(getErrorMessage(error))
+  })
+}
+
+export function useAssetFiles(assetId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.assets.files(assetId ?? ''),
+    queryFn: () => assetsService.listFiles(assetId!),
+    enabled: Boolean(assetId)
+  })
+}
+
+export function useUploadAssetFile(assetId: string) {
+  const queryClient = useQueryClient()
+  const invalidate = useInvalidateAssets()
+  return useMutation({
+    mutationFn: ({ file, kind }: { file: File; kind?: string }) => assetsService.uploadFile(assetId, file, kind),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.assets.files(assetId) })
+      invalidate()
+      toast.success('File uploaded')
+    },
+    onError: (error: unknown) => toast.error(getErrorMessage(error))
+  })
+}
+
+export function useDeleteAssetFile(assetId: string) {
+  const queryClient = useQueryClient()
+  const invalidate = useInvalidateAssets()
+  return useMutation({
+    mutationFn: (fileId: string) => assetsService.removeFile(assetId, fileId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.assets.files(assetId) })
+      invalidate()
+      toast.success('File removed')
     },
     onError: (error: unknown) => toast.error(getErrorMessage(error))
   })

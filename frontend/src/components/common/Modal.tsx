@@ -77,18 +77,18 @@ export function Modal({ open, onClose, title, description, children, size = 'md'
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className={`relative z-10 max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl ${sizeClasses[size]}`}
+        className={`relative z-10 max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white dark:bg-slate-800 shadow-2xl sm:rounded-2xl ${sizeClasses[size]}`}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-700 px-5 py-4 sm:px-6">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">{title}</h2>
-            {description && <p className="mt-0.5 text-sm text-slate-500">{description}</p>}
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">{title}</h2>
+            {description && <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{description}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:bg-slate-700 hover:text-slate-700 dark:text-slate-200"
           >
             <X className="h-5 w-5" />
           </button>

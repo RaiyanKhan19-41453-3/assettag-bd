@@ -37,24 +37,24 @@ export function SignupCompanyPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900 px-4 py-10">
       <div className="w-full max-w-lg">
         <div className="mb-6 flex items-center justify-center gap-2.5">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-600 text-white">
             <ScanLine className="h-5 w-5" />
           </div>
-          <span className="text-xl font-bold text-slate-900">AssetTag BD</span>
+          <span className="text-xl font-bold text-slate-900 dark:text-slate-100">AssetTag BD</span>
         </div>
 
         <div className="card p-6 sm:p-8">
-          <h1 className="text-2xl font-bold text-slate-900">Create your workspace</h1>
-          <p className="mt-1.5 text-sm text-slate-500">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Create your workspace</h1>
+          <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
             Set up your organisation in under a minute. Your data is isolated from every other company.
           </p>
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             {error && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-700" role="alert">
+              <div className="rounded-lg border border-red-200 bg-red-50 dark:bg-red-900/20 px-3.5 py-3 text-sm text-red-700" role="alert">
                 {error}
               </div>
             )}
@@ -130,9 +130,9 @@ export function SignupCompanyPage() {
             </button>
           </form>
 
-          <p className="mt-5 text-center text-sm text-slate-500">
+          <p className="mt-5 text-center text-sm text-slate-500 dark:text-slate-400">
             Already have an account?{' '}
-            <Link to="/login" className="font-semibold text-brand-600 hover:underline">Sign in</Link>
+            <Link to="/login" className="font-semibold text-brand-600 dark:text-brand-300 hover:underline">Sign in</Link>
           </p>
         </div>
       </div>

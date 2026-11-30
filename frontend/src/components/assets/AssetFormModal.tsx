@@ -101,7 +101,7 @@ export function AssetFormModal({ open, onClose, asset, loading = false, onSubmit
             <label className="label-field" htmlFor="asset-status">Status</label>
             <select
               id="asset-status"
-              className="input-field disabled:bg-slate-50 disabled:text-slate-400"
+              className="input-field disabled:bg-slate-50 dark:bg-slate-900 disabled:text-slate-400"
               value={status}
               onChange={(event) => setStatus(event.target.value as AssetStatus)}
               disabled={!isEdit}
@@ -130,7 +130,7 @@ export function AssetFormModal({ open, onClose, asset, loading = false, onSubmit
             <label className="label-field" htmlFor="asset-tag">Asset tag</label>
             <input
               id="asset-tag"
-              className="input-field disabled:bg-slate-50 disabled:text-slate-400"
+              className="input-field disabled:bg-slate-50 dark:bg-slate-900 disabled:text-slate-400"
               value={assetTag}
               onChange={(event) => setAssetTag(event.target.value)}
               placeholder="Auto-generated"

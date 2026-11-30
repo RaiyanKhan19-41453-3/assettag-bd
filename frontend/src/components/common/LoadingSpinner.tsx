@@ -13,7 +13,7 @@ export function LoadingSpinner({ size = 'md', label }: LoadingSpinnerProps) {
   return (
     <div className="flex flex-col items-center justify-center gap-3" role="status" aria-live="polite">
       <div className={`animate-spin rounded-full border-brand-200 border-t-brand-600 ${sizeClasses[size]}`} />
-      {label && <p className="text-sm text-slate-500">{label}</p>}
+      {label && <p className="text-sm text-slate-500 dark:text-slate-400">{label}</p>}
       <span className="sr-only">Loading</span>
     </div>
   )

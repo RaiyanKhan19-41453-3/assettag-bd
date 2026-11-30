@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Modal } from '../common/Modal'
 import { ErrorState } from '../common/ErrorState'
 import { LoadingSpinner } from '../common/LoadingSpinner'
+import { SignaturePad } from '../common/SignaturePad'
 import { useUsers } from '../../hooks/useUsers'
 import type { Asset } from '../../types'
 
@@ -12,7 +13,7 @@ interface AssignAssetModalProps {
   asset?: Asset | null
   tag?: string | null
   loading?: boolean
-  onSubmit: (employeeId: string, conditionNotes: string) => Promise<void>
+  onSubmit: (employeeId: string, conditionNotes: string, dueDate?: string | null, signatureDataUrl?: string | null) => Promise<void>
 }
 
 export function AssignAssetModal({
@@ -25,19 +26,23 @@ export function AssignAssetModal({
 }: AssignAssetModalProps) {
   const [employeeId, setEmployeeId] = useState('')
   const [conditionNotes, setConditionNotes] = useState('')
+  const [dueDate, setDueDate] = useState('')
+  const [signature, setSignature] = useState<string | null>(null)
   const { data: employees, isLoading, isError, refetch } = useUsers('Employee')
 
   useEffect(() => {
     if (open) {
       setEmployeeId('')
       setConditionNotes('')
+      setDueDate('')
+      setSignature(null)
     }
   }, [open])
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     if (!employeeId) return
-    await onSubmit(employeeId, conditionNotes.trim())
+    await onSubmit(employeeId, conditionNotes.trim(), dueDate || null, signature)
   }
 
   return (
@@ -86,6 +91,13 @@ export function AssignAssetModal({
               maxLength={1000}
             />
           </div>
+
+          <div>
+            <label className="label-field" htmlFor="assign-due">Due date (optional)</label>
+            <input id="assign-due" type="date" className="input-field" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+          </div>
+
+          <SignaturePad value={signature} onChange={setSignature} label="Handover signature (optional)" />
 
           <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
             <button type="button" className="btn-secondary" onClick={onClose} disabled={loading}>

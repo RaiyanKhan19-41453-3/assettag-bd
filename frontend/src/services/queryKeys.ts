@@ -9,8 +9,11 @@ export const queryKeys = {
     all: ['assets'] as const,
     mine: ['assets', 'mine'] as const,
     list: (filters: AssetFilters) => ['assets', 'list', filters] as const,
+    advanced: (filters: AssetFilters) => ['assets', 'advanced', filters] as const,
     detail: (id: string) => ['assets', 'detail', id] as const,
-    byTag: (tag: string) => ['assets', 'tag', tag] as const
+    byTag: (tag: string) => ['assets', 'tag', tag] as const,
+    byTags: (tags: string[]) => ['assets', 'byTags', [...tags].sort()] as const,
+    files: (id: string) => ['assets', 'files', id] as const
   },
   assignments: {
     all: ['assignments'] as const,
@@ -20,11 +23,70 @@ export const queryKeys = {
     all: ['maintenance'] as const,
     byAsset: (assetId: string) => ['maintenance', 'asset', assetId] as const
   },
+  maintenanceSchedules: {
+    all: ['maintenance-schedules'] as const,
+    list: (page?: number) => ['maintenance-schedules', 'list', page ?? 1] as const
+  },
   dashboard: {
-    summary: ['dashboard', 'summary'] as const
+    summary: ['dashboard', 'summary'] as const,
+    alerts: ['dashboard', 'alerts'] as const
   },
   users: {
     all: ['users'] as const,
     list: (role?: string) => ['users', 'list', role ?? 'all'] as const
+  },
+  audit: {
+    all: ['audit'] as const,
+    list: (pageNumber: number, pageSize: number) => ['audit', 'list', pageNumber, pageSize] as const
+  },
+  locations: {
+    all: ['locations'] as const,
+    list: () => ['locations', 'list'] as const
+  },
+  departments: {
+    all: ['departments'] as const,
+    list: () => ['departments', 'list'] as const
+  },
+  vendors: {
+    all: ['vendors'] as const,
+    list: () => ['vendors', 'list'] as const
+  },
+  customFields: {
+    all: ['custom-fields'] as const,
+    list: () => ['custom-fields', 'list'] as const
+  },
+  notifications: {
+    all: ['notifications'] as const,
+    list: () => ['notifications', 'list'] as const,
+    unreadCount: () => ['notifications', 'unread-count'] as const
+  },
+  auditCampaigns: {
+    all: ['audit-campaigns'] as const,
+    list: () => ['audit-campaigns', 'list'] as const,
+    detail: (id: string) => ['audit-campaigns', 'detail', id] as const
+  },
+  assetRequests: {
+    all: ['asset-requests'] as const,
+    list: () => ['asset-requests', 'list'] as const
+  },
+  reports: {
+    all: ['reports'] as const
+  },
+  apiKeys: {
+    all: ['api-keys'] as const,
+    list: () => ['api-keys', 'list'] as const
+  },
+  webhooks: {
+    all: ['webhooks'] as const,
+    list: () => ['webhooks', 'list'] as const,
+    deliveries: (id: string) => ['webhooks', 'deliveries', id] as const
+  },
+  savedViews: {
+    all: ['saved-views'] as const,
+    list: () => ['saved-views', 'list'] as const
+  },
+  twoFactor: {
+    all: ['two-factor'] as const,
+    status: () => ['two-factor', 'status'] as const
   }
 }

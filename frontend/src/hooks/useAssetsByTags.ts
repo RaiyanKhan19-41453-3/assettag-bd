@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { assetsService } from '../services/assets.service'
+import { queryKeys } from '../services/queryKeys'
 
 const LABEL_TAGS_KEY = 'assettagbd.labelTags'
 
@@ -20,7 +21,7 @@ export function readStoredLabelTags(): string[] {
 
 export function useAssetsByTags(tags: string[]) {
   return useQuery({
-    queryKey: ['assets', 'byTags', [...tags].sort()] as const,
+    queryKey: queryKeys.assets.byTags(tags),
     queryFn: () => assetsService.getByTags(tags),
     enabled: tags.length > 0
   })

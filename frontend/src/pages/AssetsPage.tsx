@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Download, FileSpreadsheet, Plus, Search } from 'lucide-react'
+import { Download, FileSpreadsheet, Plus, Printer, Search, SlidersHorizontal } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { AssetFormModal } from '../components/assets/AssetFormModal'
 import { AssignAssetModal } from '../components/assets/AssignAssetModal'
 import { AssetTable } from '../components/assets/AssetTable'
@@ -9,16 +10,28 @@ import { EmptyState } from '../components/common/EmptyState'
 import { ErrorState } from '../components/common/ErrorState'
 import { LoadingSpinner } from '../components/common/LoadingSpinner'
 import { Modal } from '../components/common/Modal'
+import { Pagination } from '../components/common/Pagination'
 import { QRCodeImage } from '../components/common/QRCodeImage'
-import { ASSET_CATEGORIES, ASSET_STATUSES } from '../constants'
+import { ASSET_CATEGORIES, ASSET_STATUSES, categoryKey, statusKey } from '../constants'
 import { useAuth } from '../context/AuthContext'
-import { useAssets, useCreateAsset, useDeleteAsset, useImportAssets } from '../hooks/useAssets'
+import {
+  useAdvancedAssets,
+  useAssets,
+  useCreateAsset,
+  useDeleteAsset,
+  useImportAssets
+} from '../hooks/useAssets'
 import { useAssignAsset } from '../hooks/useAssignments'
 import { useDebounce } from '../hooks/useDebounce'
 import { storeLabelTags } from '../hooks/useAssetsByTags'
+import { useDepartments } from '../hooks/useDepartments'
+import { useLocations } from '../hooks/useLocations'
+import { useDownloadReport } from '../hooks/useReports'
+import { useVendors } from '../hooks/useVendors'
 import type {
   Asset,
   AssetCategory,
+  AssetFilters,
   AssetStatus,
   CreateAssetRequest,
   ImportAssetsResult,
@@ -26,9 +39,16 @@ import type {
 } from '../types'
 
 export function AssetsPage() {
+  const { t } = useTranslation()
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState<AssetCategory | ''>('')
   const [status, setStatus] = useState<AssetStatus | ''>('')
+  const [locationId, setLocationId] = useState('')
+  const [departmentId, setDepartmentId] = useState('')
+  const [vendorId, setVendorId] = useState('')
+  const [minCost, setMinCost] = useState('')
+  const [maxCost, setMaxCost] = useState('')
+  const [advancedMode, setAdvancedMode] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
   const [assignAsset, setAssignAsset] = useState<Asset | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Asset | null>(null)
@@ -37,49 +57,72 @@ export function AssetsPage() {
   const [pageNumber, setPageNumber] = useState(1)
   const [sortBy, setSortBy] = useState('created')
   const [descending, setDescending] = useState(true)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const debouncedSearch = useDebounce(search, 300)
   const navigate = useNavigate()
   const { hasRole } = useAuth()
 
-  const filters = {
+  const filters: AssetFilters = {
     search: debouncedSearch || undefined,
     category: category || undefined,
     status: status || undefined,
+    locationId: advancedMode ? locationId || undefined : undefined,
+    departmentId: advancedMode ? departmentId || undefined : undefined,
+    vendorId: advancedMode ? vendorId || undefined : undefined,
+    minCost: advancedMode && minCost ? Number(minCost) : undefined,
+    maxCost: advancedMode && maxCost ? Number(maxCost) : undefined,
     pageNumber,
     pageSize: 12,
     sortBy,
     descending
   }
-  const { data: assets, isLoading, isError, refetch } = useAssets(filters)
+
+  const basic = useAssets(filters, !advancedMode)
+  const advanced = useAdvancedAssets(filters, advancedMode)
+  const assets = advancedMode ? advanced : basic
+  const { data, isLoading, isError, refetch } = assets
+
+  const { data: locations } = useLocations()
+  const { data: departments } = useDepartments()
+  const { data: vendors } = useVendors()
+
   const createMutation = useCreateAsset()
   const assignMutation = useAssignAsset()
   const deleteMutation = useDeleteAsset()
   const importMutation = useImportAssets()
+  const exportReport = useDownloadReport()
 
   // Deleting the last row on the final page would otherwise leave an empty page.
   useEffect(() => {
-    if (assets && assets.totalPages > 0 && pageNumber > assets.totalPages) {
-      setPageNumber(assets.totalPages)
-    }
-  }, [assets, pageNumber])
+    if (data && data.totalPages > 0 && pageNumber > data.totalPages) setPageNumber(data.totalPages)
+  }, [data, pageNumber])
+
+  useEffect(() => setSelectedIds(new Set()), [pageNumber, debouncedSearch, category, status, advancedMode])
 
   const canManage = hasRole('ITManager', 'SuperAdmin')
   const canDelete = hasRole('SuperAdmin')
 
-  const handleCreate = async (data: CreateAssetRequest | UpdateAssetRequest) => {
-    const asset = await createMutation.mutateAsync(data as CreateAssetRequest)
+  const handleCreate = async (form: CreateAssetRequest | UpdateAssetRequest) => {
+    const asset = await createMutation.mutateAsync(form as CreateAssetRequest)
     setFormOpen(false)
     setCreatedAsset(asset)
   }
 
-  const handleAssign = async (employeeId: string, conditionNotes: string) => {
+  const handleAssign = async (
+    employeeId: string,
+    conditionNotes: string,
+    dueDate?: string | null,
+    signatureDataUrl?: string | null
+  ) => {
     if (!assignAsset) return
     await assignMutation.mutateAsync({
       assetId: assignAsset.id,
       assignedToUserId: employeeId,
-      conditionNotes: conditionNotes || null
+      conditionNotes: conditionNotes || null,
+      dueDate: dueDate || null,
+      signatureDataUrl: signatureDataUrl || null
     }).catch(() => undefined)
     setAssignAsset(null)
   }
@@ -96,12 +139,12 @@ export function AssetsPage() {
     setDeleteTarget(null)
   }
 
-  const hasFilters = Boolean(search || category || status)
+  const hasFilters = Boolean(search || category || status || locationId || departmentId || vendorId || minCost || maxCost)
 
   const clearFilters = () => {
-    setSearch('')
-    setCategory('')
-    setStatus('')
+    setSearch(''); setCategory(''); setStatus('')
+    setLocationId(''); setDepartmentId(''); setVendorId('')
+    setMinCost(''); setMaxCost('')
     setPageNumber(1)
   }
 
@@ -113,17 +156,39 @@ export function AssetsPage() {
     link.click()
   }
 
+  const toggleAll = () => {
+    const items = data?.items ?? []
+    const allSelected = items.length > 0 && items.every((asset) => selectedIds.has(asset.id))
+    setSelectedIds(allSelected ? new Set() : new Set(items.map((asset) => asset.id)))
+  }
+
+  const toggleOne = (id: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const printSelectedLabels = () => {
+    const tags = (data?.items ?? []).filter((asset) => selectedIds.has(asset.id)).map((asset) => asset.assetTag)
+    if (tags.length === 0) return
+    storeLabelTags(tags.slice(0, 500))
+    navigate('/labels')
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">Assets</h1>
-          <p className="mt-1 text-sm text-slate-500">Track every tagged item in your organisation.</p>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 sm:text-3xl">{t('pages.assets.title')}</h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t('pages.assets.subtitle')}</p>
         </div>
         {canManage && (
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary" onClick={() => fileInputRef.current?.click()}>
-              <FileSpreadsheet className="h-4 w-4" /> Import Excel
+              <FileSpreadsheet className="h-4 w-4" /> {t('common.import')} Excel
             </button>
             <input
               ref={fileInputRef}
@@ -136,15 +201,18 @@ export function AssetsPage() {
               }}
               aria-label="Import assets from Excel"
             />
+            <button type="button" className="btn-secondary" onClick={() => void exportReport.mutateAsync({ kind: 'assets', format: 'csv' })}>
+              <Download className="h-4 w-4" /> {t('common.export')}
+            </button>
             <button type="button" className="btn-primary self-start" onClick={() => setFormOpen(true)}>
-              <Plus className="h-4 w-4" /> Add asset
+              <Plus className="h-4 w-4" /> {t('common.add')} asset
             </button>
           </div>
         )}
       </div>
 
       <div className="card overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-3 border-b border-slate-200 dark:border-slate-700 p-4 dark:border-slate-700 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -162,8 +230,8 @@ export function AssetsPage() {
               onChange={(event) => { setCategory(event.target.value as AssetCategory | ''); setPageNumber(1) }}
               aria-label="Filter by category"
             >
-              <option value="">All categories</option>
-              {ASSET_CATEGORIES.map((item) => <option key={item} value={item}>{item}</option>)}
+              <option value="">{t('common.all')} categories</option>
+              {ASSET_CATEGORIES.map((item) => <option key={item} value={item}>{t(categoryKey(item))}</option>)}
             </select>
             <select
               className="input-field sm:w-44"
@@ -171,9 +239,16 @@ export function AssetsPage() {
               onChange={(event) => { setStatus(event.target.value as AssetStatus | ''); setPageNumber(1) }}
               aria-label="Filter by status"
             >
-              <option value="">All statuses</option>
-              {ASSET_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
+              <option value="">{t('common.all')} statuses</option>
+              {ASSET_STATUSES.map((item) => <option key={item} value={item}>{t(statusKey(item))}</option>)}
             </select>
+            <button
+              type="button"
+              className={`btn-secondary px-3 py-2 text-xs ${advancedMode ? 'ring-2 ring-brand-500' : ''}`}
+              onClick={() => setAdvancedMode((value) => !value)}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" /> Advanced
+            </button>
             <select
               className="input-field sm:w-40"
               value={`${sortBy}:${descending ? 'desc' : 'asc'}`}
@@ -194,59 +269,67 @@ export function AssetsPage() {
           </div>
         </div>
 
-        {isLoading || (assets && pageNumber > assets.totalPages && assets.totalPages > 0) ? (
-          <div className="flex min-h-64 items-center justify-center"><LoadingSpinner label="Loading assets…" /></div>
+        {advancedMode && (
+          <div className="grid gap-3 border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 p-4 dark:border-slate-700 dark:bg-slate-800/40 sm:grid-cols-2 lg:grid-cols-3">
+            <select className="input-field" value={locationId} onChange={(event) => { setLocationId(event.target.value); setPageNumber(1) }} aria-label="Filter by location">
+              <option value="">{t('asset.location')}: {t('common.all')}</option>
+              {(locations ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+            <select className="input-field" value={departmentId} onChange={(event) => { setDepartmentId(event.target.value); setPageNumber(1) }} aria-label="Filter by department">
+              <option value="">{t('asset.department')}: {t('common.all')}</option>
+              {(departments ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+            <select className="input-field" value={vendorId} onChange={(event) => { setVendorId(event.target.value); setPageNumber(1) }} aria-label="Filter by vendor">
+              <option value="">{t('asset.vendor')}: {t('common.all')}</option>
+              {(vendors ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+            <input className="input-field" type="number" min={0} placeholder="Min cost" value={minCost} onChange={(event) => { setMinCost(event.target.value); setPageNumber(1) }} aria-label="Minimum purchase cost" />
+            <input className="input-field" type="number" min={0} placeholder="Max cost" value={maxCost} onChange={(event) => { setMaxCost(event.target.value); setPageNumber(1) }} aria-label="Maximum purchase cost" />
+          </div>
+        )}
+
+        {isLoading || (data && pageNumber > data.totalPages && data.totalPages > 0) ? (
+          <div className="flex min-h-64 items-center justify-center"><LoadingSpinner label={t('common.loading')} /></div>
         ) : isError ? (
-          <div className="p-4"><ErrorState message="Could not load assets." onRetry={() => void refetch()} /></div>
-        ) : !assets?.items.length ? (
+          <div className="p-4"><ErrorState onRetry={() => void refetch()} /></div>
+        ) : !data?.items.length ? (
           <EmptyState
-            title={hasFilters ? 'No matching assets' : 'No assets yet'}
+            title={hasFilters ? 'No matching assets' : t('common.noData')}
             description={hasFilters ? 'Try changing or clearing your filters.' : 'Add your first asset to start tracking it with a QR code.'}
             action={hasFilters
               ? <button type="button" className="btn-secondary" onClick={clearFilters}>Clear filters</button>
               : canManage
-                ? <button type="button" className="btn-primary" onClick={() => setFormOpen(true)}><Plus className="h-4 w-4" /> Add asset</button>
+                ? <button type="button" className="btn-primary" onClick={() => setFormOpen(true)}><Plus className="h-4 w-4" /> {t('common.add')} asset</button>
                 : undefined}
           />
         ) : (
           <>
-            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/60 px-5 py-2.5 text-xs text-slate-500">
-              <span>{assets.totalCount} asset{assets.totalCount === 1 ? '' : 's'}</span>
-              {hasFilters && <button type="button" className="font-medium text-brand-600 hover:underline" onClick={clearFilters}>Clear filters</button>}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-5 py-2.5 text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">
+              <span>{data.totalCount} asset{data.totalCount === 1 ? '' : 's'}</span>
+              <div className="flex items-center gap-3">
+                {selectedIds.size > 0 && (
+                  <>
+                    <span className="font-semibold text-brand-700 dark:text-brand-300">{selectedIds.size} selected</span>
+                    <button type="button" className="font-semibold text-brand-600 dark:text-brand-300 hover:underline" onClick={printSelectedLabels}>
+                      <Printer className="mr-1 inline h-3.5 w-3.5" /> {t('common.print')}
+                    </button>
+                  </>
+                )}
+                {hasFilters && <button type="button" className="font-medium text-brand-600 dark:text-brand-300 hover:underline" onClick={clearFilters}>Clear filters</button>}
+              </div>
             </div>
             <AssetTable
-              assets={assets.items}
+              assets={data.items}
               canManage={canManage}
               canDelete={canDelete}
               onView={(id) => navigate(`/assets/${id}`)}
               onAssign={setAssignAsset}
               onDelete={setDeleteTarget}
+              selectedIds={selectedIds}
+              onToggle={toggleOne}
+              onToggleAll={toggleAll}
             />
-            {assets.totalPages > 1 && (
-              <div className="flex items-center justify-between gap-3 border-t border-slate-200 px-5 py-3 text-xs text-slate-500">
-                <span>
-                  Page {assets.pageNumber} of {assets.totalPages}
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    className="btn-secondary px-3 py-1.5 text-xs"
-                    disabled={assets.pageNumber <= 1}
-                    onClick={() => setPageNumber((page) => page - 1)}
-                  >
-                    Previous
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary px-3 py-1.5 text-xs"
-                    disabled={assets.pageNumber >= assets.totalPages}
-                    onClick={() => setPageNumber((page) => page + 1)}
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
-            )}
+            <Pagination pageNumber={data.pageNumber} totalPages={data.totalPages} onChange={setPageNumber} totalCount={data.totalCount} pageSize={data.pageSize} />
           </>
         )}
       </div>
@@ -288,8 +371,8 @@ export function AssetsPage() {
               <QRCodeImage base64={createdAsset.qrCodeBase64} tag={createdAsset.assetTag} className="h-52 w-52" />
             )}
             <div>
-              <p className="text-sm font-semibold text-slate-800">{createdAsset.name}</p>
-              <p className="mt-1 font-mono text-sm text-brand-700">{createdAsset.assetTag}</p>
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{createdAsset.name}</p>
+              <p className="mt-1 font-mono text-sm text-brand-700 dark:text-brand-300">{createdAsset.assetTag}</p>
             </div>
             <button type="button" className="btn-primary w-full sm:w-auto" onClick={downloadQr}>
               <Download className="h-4 w-4" /> Download QR code
@@ -308,26 +391,26 @@ export function AssetsPage() {
         {importResult && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-4">
-                <p className="text-2xl font-bold text-emerald-700">{importResult.created}</p>
-                <p className="text-xs font-medium text-emerald-700">Assets created</p>
+              <div className="rounded-lg border border-emerald-100 bg-emerald-50 dark:bg-emerald-900/20 p-4 dark:border-emerald-900/40 dark:bg-emerald-900/20">
+                <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-300">{importResult.created}</p>
+                <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">Assets created</p>
               </div>
-              <div className="rounded-lg border border-amber-100 bg-amber-50 p-4">
-                <p className="text-2xl font-bold text-amber-700">{importResult.skipped}</p>
-                <p className="text-xs font-medium text-amber-700">Rows skipped</p>
+              <div className="rounded-lg border border-amber-100 bg-amber-50 dark:bg-amber-900/20 p-4 dark:border-amber-900/40 dark:bg-amber-900/20">
+                <p className="text-2xl font-bold text-amber-700 dark:text-amber-300">{importResult.skipped}</p>
+                <p className="text-xs font-medium text-amber-700 dark:text-amber-300">Rows skipped</p>
               </div>
             </div>
 
             {importResult.created > 500 && (
-              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+              <p className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/20 px-3 py-2 text-xs text-amber-700 dark:border-amber-900/40 dark:bg-amber-900/20 dark:text-amber-300">
                 Label sheets support up to 500 tags at a time — the first 500 will be printed.
               </p>
             )}
 
             {importResult.errors.length > 0 && (
-              <div className="max-h-44 overflow-y-auto rounded-lg border border-red-100 bg-red-50 p-3">
-                <p className="mb-1.5 text-xs font-semibold text-red-700">Row errors</p>
-                <ul className="space-y-1 text-xs text-red-700">
+              <div className="max-h-44 overflow-y-auto rounded-lg border border-red-100 bg-red-50 dark:bg-red-900/20 p-3 dark:border-red-900/40 dark:bg-red-900/20">
+                <p className="mb-1.5 text-xs font-semibold text-red-700 dark:text-red-300">Row errors</p>
+                <ul className="space-y-1 text-xs text-red-700 dark:text-red-300">
                   {importResult.errors.map((error) => <li key={error}>• {error}</li>)}
                 </ul>
               </div>
@@ -340,13 +423,12 @@ export function AssetsPage() {
                   type="button"
                   className="btn-primary"
                   onClick={() => {
-                    // The batch endpoint accepts at most 500 tags.
                     storeLabelTags(importResult.assets.slice(0, 500).map((asset) => asset.assetTag))
                     setImportResult(null)
                     navigate('/labels')
                   }}
                 >
-                  <Download className="h-4 w-4" /> Print QR labels
+                  <Download className="h-4 w-4" /> {t('common.print')} QR labels
                 </button>
               )}
             </div>

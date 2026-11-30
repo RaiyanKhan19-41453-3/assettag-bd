@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff, Lock, Mail, ScanLine } from 'lucide-react'
+import { ExternalLink, Eye, EyeOff, Lock, Mail, ScanLine } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { useAuth } from '../context/AuthContext'
 import { getErrorMessage } from '../services/api'
 
 export function LoginPage() {
+  const { t } = useTranslation()
+  const demoUrl = import.meta.env.VITE_DEMO_URL
+
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -21,7 +26,7 @@ export function LoginPage() {
     setSubmitting(true)
 
     try {
-      const user = await login({ email: email.trim().toLowerCase(), password })
+      const user = await login({ email: email.trim().toLowerCase(), password, code: code.trim() || undefined })
       navigate(user.role === 'Employee' ? '/my-assets' : '/dashboard', { replace: true })
     } catch (err) {
       setError(getErrorMessage(err))
@@ -31,7 +36,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen bg-white">
+    <div className="flex min-h-screen bg-white dark:bg-slate-800">
       {/* Branding panel */}
       <div className="relative hidden w-1/2 flex-col justify-between overflow-hidden bg-brand-700 px-12 py-12 text-white lg:flex">
         <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-brand-500/40 blur-3xl" />
@@ -74,15 +79,15 @@ export function LoginPage() {
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-600 text-white">
               <ScanLine className="h-5 w-5" />
             </div>
-            <span className="text-lg font-bold text-slate-900">AssetTag BD</span>
+            <span className="text-lg font-bold text-slate-900 dark:text-slate-100">AssetTag BD</span>
           </div>
 
-          <h2 className="text-2xl font-bold text-slate-900">Welcome back</h2>
-          <p className="mt-1.5 text-sm text-slate-500">Sign in to manage your organisation's assets.</p>
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Welcome back</h2>
+          <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">Sign in to manage your organisation's assets.</p>
 
           <form onSubmit={handleSubmit} className="mt-8 space-y-5">
             {error && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-700" role="alert">
+              <div className="rounded-lg border border-red-200 bg-red-50 dark:bg-red-900/20 px-3.5 py-3 text-sm text-red-700" role="alert">
                 {error}
               </div>
             )}
@@ -122,14 +127,27 @@ export function LoginPage() {
                 <button
                   type="button"
                   onClick={() => setShowPassword((visible) => !visible)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-600"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-600 dark:text-slate-300"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
+              <div className="mt-3">
+                <label className="label-field" htmlFor="totp-code">Two-factor code (if enabled)</label>
+                <input
+                  id="totp-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  className="input-field"
+                  placeholder="6-digit authenticator code"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+                />
+              </div>
               <div className="mt-1.5 text-right">
-                <Link to="/forgot-password" className="text-xs font-medium text-brand-600 hover:underline">
+                <Link to="/forgot-password" className="text-xs font-medium text-brand-600 dark:text-brand-300 hover:underline">
                   Forgot password?
                 </Link>
               </div>
@@ -141,9 +159,9 @@ export function LoginPage() {
           </form>
 
           {(import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO_CREDENTIALS === 'true') && (
-            <div className="mt-8 rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Demo accounts</p>
-              <dl className="mt-2 space-y-1 text-xs text-slate-600">
+            <div className="mt-8 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Demo accounts</p>
+              <dl className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">
                 <div className="flex justify-between gap-3">
                   <dt>Administrator</dt>
                   <dd className="font-mono">
@@ -168,9 +186,22 @@ export function LoginPage() {
             </div>
           )}
 
-          <p className="mt-6 text-center text-sm text-slate-500">
+          {demoUrl && (
+            <div className="mt-6 text-center">
+              <a
+                href={demoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline dark:text-brand-300"
+              >
+                <ExternalLink className="h-4 w-4" /> {t('login.demoLink')}
+              </a>
+            </div>
+          )}
+
+          <p className="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
             New here?{' '}
-            <Link to="/signup" className="font-semibold text-brand-600 hover:underline">
+            <Link to="/signup" className="font-semibold text-brand-600 dark:text-brand-300 hover:underline">
               Create a company workspace
             </Link>
           </p>
