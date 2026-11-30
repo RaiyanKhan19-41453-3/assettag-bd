@@ -42,6 +42,9 @@ The extra features in `docs/IMPLEMENTATION_PLAN.md` are implemented on top of th
 - **Handover evidence** — due dates and a canvas-captured signature on assignments, with signature payloads excluded from the audit log.
 - **Custom fields** — category-aware field definitions with typed values on assets.
 - **User lifecycle** — deactivate/reactivate users, change roles and departments, email-verified flags, self/last-admin safeguards and immediate token invalidation.
+- **SLA & delegation** — escalation policies with warning/breach notifications, temporary approval delegations and an escalation history.
+- **HRIS sync** — tenant-scoped user upserts by email with department creation, deactivation of missing users and an auditable run history.
+- **Vendor services** — warranty claims and repair records against assets and vendors with costs and statuses.
 - **Scheduled reports & analytics** — recurring XLSX/CSV delivery by email and 6-month trend charts on the dashboard.
 - **Integrations** — hashed API keys (shown once, usable via `X-Api-Key`, optional read-only/expiry) and signed webhooks with delivery log and a transactional outbox. The `secret` returned once at webhook creation is the exact HMAC-SHA256 key for the `X-AssetTagBD-Signature` header.
 - **Saved views & advanced search** — structured filters over cost, location, department and vendor, persisted per user.
@@ -114,7 +117,7 @@ src/
   AssetTagBD.Infrastructure/ EF Core, repositories, JWT/BCrypt/QR/Excel/email services, migrations
   AssetTagBD.API/            Controllers, auth, exception middleware, health, metrics, seeding
 frontend/                    React SPA (services → hooks → components → pages)
-tests/                       89 xUnit integration + HTTP-pipeline tests
+tests/                       92 xUnit integration + HTTP-pipeline tests
 docker-compose*.yml          Development and production stacks
 monitoring/                  Prometheus scrape config and alert rules
 scripts/                     Backup and restore scripts
@@ -149,7 +152,7 @@ Integration tests run against real PostgreSQL Testcontainers, so Docker must be 
 dotnet test AssetTagBD.sln
 ```
 
-The 89 tests cover tenant isolation, company sign-up, invite-only registration, assignments, maintenance, import, pagination, token rotation/revocation, and an HTTP pipeline suite using `WebApplicationFactory` for auth status codes, role gates and cross-tenant 404s. CI runs the backend build + tests, a NuGet vulnerability audit, frontend lint/typecheck/build and `npm audit`, Docker image builds, Caddy config validation and a production-stack auth smoke test on every push and PR.
+The 92 tests cover tenant isolation, company sign-up, invite-only registration, assignments, maintenance, import, pagination, token rotation/revocation, and an HTTP pipeline suite using `WebApplicationFactory` for auth status codes, role gates and cross-tenant 404s. CI runs the backend build + tests, a NuGet vulnerability audit, frontend lint/typecheck/build and `npm audit`, Docker image builds, Caddy config validation and a production-stack auth smoke test on every push and PR.
 
 ## Production deployment
 
