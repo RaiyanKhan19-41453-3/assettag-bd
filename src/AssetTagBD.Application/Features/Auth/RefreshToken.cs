@@ -70,10 +70,9 @@ public sealed class RevokeTokenCommandHandler : IRequestHandler<RevokeTokenComma
 
     public async Task<Result<bool>> Handle(RevokeTokenCommand request, CancellationToken cancellationToken)
     {
-        var revoked = await _refreshTokens.RevokeAsync(request.RefreshToken, cancellationToken);
-
-        return revoked
-            ? Result.Success(true)
-            : Result.Failure<bool>(AppErrors.Unauthorized("The refresh token is invalid or already revoked."));
+        // Logout is idempotent: clearing cookies must always succeed even if the
+        // token was already rotated or revoked.
+        await _refreshTokens.RevokeSessionAsync(request.RefreshToken, cancellationToken);
+        return Result.Success(true);
     }
 }

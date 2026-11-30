@@ -44,6 +44,27 @@ public sealed class AssetsController : ApiControllerBase
     public async Task<IActionResult> Mine(CancellationToken cancellationToken) =>
         ToActionResult(await _mediator.Send(new GetMyAssetsQuery(), cancellationToken));
 
+    [HttpGet("advanced")]
+    public async Task<IActionResult> Advanced(
+        [FromQuery] AssetCategory? category,
+        [FromQuery] AssetStatus? status,
+        [FromQuery] string? search,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 12,
+        [FromQuery] string? sortBy = null,
+        [FromQuery] bool descending = false,
+        [FromQuery] Guid? locationId = null,
+        [FromQuery] Guid? departmentId = null,
+        [FromQuery] Guid? vendorId = null,
+        [FromQuery] decimal? minCost = null,
+        [FromQuery] decimal? maxCost = null,
+        CancellationToken cancellationToken = default) =>
+        ToActionResult(await _mediator.Send(
+            new GetAssetsQuery(
+                category, status, search, pageNumber, pageSize, sortBy, descending,
+                locationId, departmentId, vendorId, minCost, maxCost),
+            cancellationToken));
+
     [HttpGet("tag/{tag}")]
     public async Task<IActionResult> GetByTag(string tag, CancellationToken cancellationToken) =>
         ToActionResult(await _mediator.Send(new GetAssetByTagQuery(tag), cancellationToken));
@@ -54,15 +75,36 @@ public sealed class AssetsController : ApiControllerBase
 
     [HttpPost]
     [Authorize(Roles = "SuperAdmin,ITManager")]
-    public async Task<IActionResult> Create([FromBody] CreateAssetCommand command) =>
-        ToActionResult(await _mediator.Send(command));
+    public async Task<IActionResult> Create(
+        [FromBody] CreateAssetApiRequest request, CancellationToken cancellationToken) =>
+        ToActionResult(await _mediator.Send(
+            new CreateAssetCommand(
+                request.AssetTag,
+                request.Name,
+                request.Category,
+                request.SerialNumber,
+                request.PurchaseDate,
+                request.WarrantyExpiryDate,
+                CustomFieldValuesParser.Parse(request.CustomFieldValues),
+                request.PurchaseCost,
+                request.VendorId,
+                request.LocationId,
+                request.DepartmentId,
+                request.Barcode,
+                request.UsefulLifeMonths),
+            cancellationToken));
 
     /// <summary>Bulk import from an .xlsx spreadsheet (see README for the column format).</summary>
     [HttpPost("import")]
     [Authorize(Roles = "SuperAdmin,ITManager")]
     [Consumes("multipart/form-data")]
-    public async Task<IActionResult> Import([FromForm] IFormFile file, CancellationToken cancellationToken)
+    public async Task<IActionResult> Import([FromForm] IFormFile? file, CancellationToken cancellationToken)
     {
+        if (file is null || file.Length == 0)
+        {
+            return BadRequest(new { error = "Please choose a spreadsheet file." });
+        }
+
         using var stream = new MemoryStream();
         await file.CopyToAsync(stream, cancellationToken);
         return ToActionResult(await _mediator.Send(
@@ -71,7 +113,7 @@ public sealed class AssetsController : ApiControllerBase
 
     [HttpPut("{id:guid}")]
     [Authorize(Roles = "SuperAdmin,ITManager")]
-    public async Task<IActionResult> Update(Guid id, [FromBody] UpdateAssetRequest request, CancellationToken cancellationToken) =>
+    public async Task<IActionResult> Update(Guid id, [FromBody] UpdateAssetApiRequest request, CancellationToken cancellationToken) =>
         ToActionResult(await _mediator.Send(
             new UpdateAssetCommand(
                 id,
@@ -80,8 +122,32 @@ public sealed class AssetsController : ApiControllerBase
                 request.SerialNumber,
                 request.PurchaseDate,
                 request.WarrantyExpiryDate,
-                request.Status),
+                request.Status,
+                CustomFieldValuesParser.Parse(request.CustomFieldValues),
+                request.PurchaseCost,
+                request.VendorId,
+                request.LocationId,
+                request.DepartmentId,
+                request.Barcode,
+                request.UsefulLifeMonths),
             cancellationToken));
+
+    [HttpPost("{id:guid}/transfer")]
+    [Authorize(Roles = "SuperAdmin,ITManager")]
+    public async Task<IActionResult> Transfer(
+        Guid id, [FromBody] TransferAssetRequest request, CancellationToken cancellationToken) =>
+        ToActionResult(await _mediator.Send(
+            new TransferAssetCommand(
+                id, request.ToUserId, request.ConditionNotes,
+                request.SignatureDataUrl, request.DueDate),
+            cancellationToken));
+
+    [HttpPost("{id:guid}/dispose")]
+    [Authorize(Roles = "SuperAdmin")]
+    public async Task<IActionResult> Dispose(
+        Guid id, [FromBody] DisposeAssetRequest request, CancellationToken cancellationToken) =>
+        ToActionResult(await _mediator.Send(
+            new DisposeAssetCommand(id, request.Reason, request.DisposedAt), cancellationToken));
 
     [HttpDelete("{id:guid}")]
     [Authorize(Roles = "SuperAdmin")]

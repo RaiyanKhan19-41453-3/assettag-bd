@@ -17,9 +17,11 @@ public sealed class AssetConfiguration : IEntityTypeConfiguration<Asset>
             .HasMaxLength(100);
 
         // The tag is the QR payload - unique per tenant, not globally, so two
-        // companies can independently use the same human-friendly tag.
+        // companies can independently use the same human-friendly tag. The
+        // filter lets a soft-deleted tag be reissued without a generic 409.
         builder.HasIndex(a => new { a.TenantId, a.AssetTag })
-            .IsUnique();
+            .IsUnique()
+            .HasFilter("\"DeletedAt\" IS NULL");
 
         builder.Property(a => a.Name)
             .IsRequired()
@@ -48,6 +50,28 @@ public sealed class AssetConfiguration : IEntityTypeConfiguration<Asset>
 
         builder.Property(a => a.CreatedAt)
             .IsRequired();
+
+        builder.Property(a => a.UpdatedAt)
+            .IsRequired();
+
+        builder.Property(a => a.RowVersion).IsRowVersion().IsConcurrencyToken();
+
+        // Money is decimal, never floating point. No currency column: the app
+        // reports in BDT and stores the tenant's reporting amount.
+        builder.Property(a => a.PurchaseCost).HasColumnType("numeric(18,2)");
+        builder.Property(a => a.Barcode).HasMaxLength(100);
+        builder.Property(a => a.DisposalReason).HasMaxLength(1000);
+        builder.HasIndex(a => new { a.TenantId, a.Status });
+        builder.HasIndex(a => new { a.TenantId, a.Category });
+        builder.HasIndex(a => a.VendorId);
+        builder.HasIndex(a => a.LocationId);
+        builder.HasIndex(a => a.DepartmentId);
+        builder.HasOne<Vendor>().WithMany().HasForeignKey(a => a.VendorId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Location>().WithMany().HasForeignKey(a => a.LocationId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Department>().WithMany().HasForeignKey(a => a.DepartmentId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.Property(a => a.DeletedAt);
 

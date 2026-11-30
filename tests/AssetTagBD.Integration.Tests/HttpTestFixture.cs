@@ -36,7 +36,7 @@ public sealed class HttpTestFixture : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        Client.Dispose();
+        Client?.Dispose();
         if (_factory is not null) await _factory.DisposeAsync();
         await _database.DisposeAsync();
     }

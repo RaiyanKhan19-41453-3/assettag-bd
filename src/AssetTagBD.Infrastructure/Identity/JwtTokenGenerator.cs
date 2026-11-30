@@ -48,6 +48,10 @@ public sealed class JwtTokenGenerator : IJwtTokenGenerator
             expires: expiresAt,
             signingCredentials: credentials);
 
+        // A stable key id lets validators pick the right secret during a rotation
+        // without rejecting tokens issued before the change.
+        token.Header["kid"] = string.IsNullOrWhiteSpace(_settings.KeyId) ? "v1" : _settings.KeyId;
+
         return (new JwtSecurityTokenHandler().WriteToken(token), expiresAt);
     }
 }

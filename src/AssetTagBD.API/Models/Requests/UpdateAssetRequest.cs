@@ -12,4 +12,5 @@ public sealed record UpdateAssetRequest(
     string? SerialNumber,
     DateTime PurchaseDate,
     DateTime? WarrantyExpiryDate,
-    AssetStatus Status);
+    AssetStatus Status,
+    Dictionary<string, string>? CustomFieldValues = null);

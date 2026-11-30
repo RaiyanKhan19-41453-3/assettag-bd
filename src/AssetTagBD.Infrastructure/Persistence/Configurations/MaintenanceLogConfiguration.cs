@@ -23,6 +23,9 @@ public sealed class MaintenanceLogConfiguration : IEntityTypeConfiguration<Maint
             .IsRequired();
 
         builder.Property(m => m.ResolvedAt);
+        builder.Property(m => m.UpdatedAt).IsRequired();
+        builder.Property(m => m.RowVersion).IsRowVersion().IsConcurrencyToken();
+        builder.HasIndex(m => new { m.TenantId, m.Status });
 
         builder.Property(m => m.TenantId)
             .IsRequired();

@@ -22,15 +22,18 @@ public sealed class ReturnAssetCommandHandler : IRequestHandler<ReturnAssetComma
 {
     private readonly IAssignmentRepository _assignments;
     private readonly IMaintenanceLogRepository _maintenanceLogs;
+    private readonly IOutboxWriter _outbox;
     private readonly IUnitOfWork _unitOfWork;
 
     public ReturnAssetCommandHandler(
         IAssignmentRepository assignments,
         IMaintenanceLogRepository maintenanceLogs,
+        IOutboxWriter outbox,
         IUnitOfWork unitOfWork)
     {
         _assignments = assignments;
         _maintenanceLogs = maintenanceLogs;
+        _outbox = outbox;
         _unitOfWork = unitOfWork;
     }
 
@@ -42,6 +45,12 @@ public sealed class ReturnAssetCommandHandler : IRequestHandler<ReturnAssetComma
         {
             return Result.Failure<AssignmentDto>(
                 AppErrors.Conflict("This asset does not have an active assignment."));
+        }
+
+        if (assignment.Asset.Status == AssetStatus.Disposed)
+        {
+            return Result.Failure<AssignmentDto>(
+                AppErrors.Conflict("A disposed asset cannot be returned."));
         }
 
         assignment.ReturnedDate = DateTime.UtcNow;
@@ -60,6 +69,10 @@ public sealed class ReturnAssetCommandHandler : IRequestHandler<ReturnAssetComma
             : AssetStatus.Available;
 
         _assignments.Update(assignment);
+        await _outbox.EnqueueAsync(
+            "webhook:AssetReturned",
+            new { assignment.AssetId, assignment.Asset.AssetTag, assignment.AssignedToUserId },
+            cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success(AssignmentDto.FromEntity(assignment));

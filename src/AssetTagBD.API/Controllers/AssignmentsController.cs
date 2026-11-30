@@ -27,4 +27,13 @@ public sealed class AssignmentsController : ApiControllerBase
     [HttpGet("history/{assetId:guid}")]
     public async Task<IActionResult> History(Guid assetId, CancellationToken cancellationToken) =>
         ToActionResult(await _mediator.Send(new GetAssignmentHistoryQuery(assetId), cancellationToken));
+
+    [HttpGet("history/{assetId:guid}/paged")]
+    public async Task<IActionResult> HistoryPaged(
+        Guid assetId,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default) =>
+        ToActionResult(await _mediator.Send(
+            new GetAssignmentHistoryPagedQuery(assetId, pageNumber, pageSize), cancellationToken));
 }

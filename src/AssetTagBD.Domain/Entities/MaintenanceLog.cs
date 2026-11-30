@@ -20,6 +20,14 @@ public class MaintenanceLog : BaseEntity
 
     public DateTime? ResolvedAt { get; set; }
 
+    public Guid? ScheduleId { get; set; }
+
+    public DateTime? DueDate { get; set; }
+
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
+
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
     /// <summary>Denormalised from the asset so query filters apply to maintenance rows too.</summary>
     public Guid TenantId { get; set; }
 

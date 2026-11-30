@@ -1,5 +1,7 @@
 using System.Reflection;
 using AssetTagBD.Application.Common.Behaviors;
+using AssetTagBD.Application.Features.Assets;
+using AssetTagBD.Application.Features.AuditCampaigns;
 using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,6 +18,10 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(assembly);
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(AuditBehavior<,>));
+
+        // Small collaborators injected into handlers by concrete type.
+        services.AddTransient<AssetLookups>();
+        services.AddTransient<AuditCampaignSummary>();
 
         return services;
     }

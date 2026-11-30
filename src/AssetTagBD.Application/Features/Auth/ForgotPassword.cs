@@ -81,10 +81,11 @@ public sealed class ForgotPasswordCommandHandler
         await using var transaction = await _unitOfWork.BeginTransactionAsync(cancellationToken);
 
         // Only the newest link should remain usable.
-        await _resetTokens.RevokeUnusedForUserAsync(user.Id, DateTime.UtcNow, cancellationToken);
+        await _resetTokens.RevokeUnusedForUserAsync(user.Id, "Reset", DateTime.UtcNow, cancellationToken);
 
         await _resetTokens.AddAsync(new PasswordResetToken
         {
+            TokenType = "Reset",
             UserId = user.Id,
             TokenHash = Hash(rawToken),
             ExpiresAt = DateTime.UtcNow.AddHours(TokenLifetimeHours),
@@ -93,7 +94,7 @@ public sealed class ForgotPasswordCommandHandler
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         await _emailSender.SendPasswordResetAsync(user.Email, rawToken, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction.IsOwner) await transaction.CommitAsync(cancellationToken);
 
         var devToken = _settings.ExposeResetTokenInResponse ? rawToken : null;
         return Result.Success(new ForgotPasswordResponse(GenericMessage, devToken));

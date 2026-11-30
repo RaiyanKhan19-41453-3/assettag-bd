@@ -27,6 +27,12 @@ public sealed class GetAssetsByTagsQueryHandler
         GetAssetsByTagsQuery request,
         CancellationToken cancellationToken)
     {
+        if (request.Tags is null || request.Tags.Count == 0)
+        {
+            return Result.Failure<IReadOnlyList<AssetDto>>(
+                AppErrors.BadRequest("At least one tag is required."));
+        }
+
         if (request.Tags.Count > MaxTags)
         {
             return Result.Failure<IReadOnlyList<AssetDto>>(

@@ -41,8 +41,125 @@ public sealed class AppDbContext : DbContext, IUnitOfWork
 
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
-    public async Task<IWorkTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) =>
-        new WorkTransaction(await Database.BeginTransactionAsync(cancellationToken));
+    public DbSet<Location> Locations => Set<Location>();
+
+    public DbSet<Department> Departments => Set<Department>();
+
+    public DbSet<Vendor> Vendors => Set<Vendor>();
+
+    public DbSet<CustomFieldDefinition> CustomFieldDefinitions => Set<CustomFieldDefinition>();
+
+    public DbSet<AssetCustomFieldValue> AssetCustomFieldValues => Set<AssetCustomFieldValue>();
+
+    public DbSet<AssetFile> AssetFiles => Set<AssetFile>();
+
+    public DbSet<AuditCampaign> AuditCampaigns => Set<AuditCampaign>();
+
+    public DbSet<AuditCampaignItem> AuditCampaignItems => Set<AuditCampaignItem>();
+
+    public DbSet<Notification> Notifications => Set<Notification>();
+
+    public DbSet<AssetRequest> AssetRequests => Set<AssetRequest>();
+
+    public DbSet<MaintenanceSchedule> MaintenanceSchedules => Set<MaintenanceSchedule>();
+
+    public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+
+    public DbSet<Webhook> Webhooks => Set<Webhook>();
+
+    public DbSet<WebhookDelivery> WebhookDeliveries => Set<WebhookDelivery>();
+
+    public DbSet<SavedView> SavedViews => Set<SavedView>();
+
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+
+    public DbSet<RateLimitCounter> RateLimitCounters => Set<RateLimitCounter>();
+
+    /// <summary>
+    /// Write-side tenant guard. A handler that forgets to set TenantId gets the
+    /// current tenant stamped in; a handler that tries to write another tenant's
+    /// row fails loudly instead of producing invisible data. Auth/seed paths are
+    /// deliberately excluded because they create identities before a tenant claim exists.
+    /// </summary>
+    private static readonly HashSet<string> AuthBypassTables = new(StringComparer.Ordinal)
+    {
+        nameof(Tenant), nameof(User), nameof(RefreshToken), nameof(PasswordResetToken),
+        // Anonymous/auth commands (email verification, SSO) have no tenant claim.
+        nameof(AuditEntry)
+    };
+
+    private void ApplyTenantRules()
+    {
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted)) continue;
+            if (AuthBypassTables.Contains(entry.Entity.GetType().Name)) continue;
+
+            if (entry.Metadata.FindProperty("TenantId") is null) continue;
+            var property = entry.Property("TenantId");
+
+            if (entry.State == EntityState.Modified &&
+                entry.Metadata.FindProperty("UpdatedAt") is not null)
+            {
+                entry.Property("UpdatedAt").CurrentValue = DateTime.UtcNow;
+            }
+
+            if (entry.State == EntityState.Added)
+            {
+                var value = (Guid)property.CurrentValue!;
+                if (value == Guid.Empty)
+                {
+                    if (_currentTenantId is null)
+                    {
+                        throw new InvalidOperationException(
+                            $"Cannot add {entry.Entity.GetType().Name} without a tenant context.");
+                    }
+                    property.CurrentValue = _currentTenantId.Value;
+                }
+                else if (_currentTenantId.HasValue && value != _currentTenantId.Value)
+                {
+                    throw new InvalidOperationException(
+                        $"Cross-tenant write attempted on {entry.Entity.GetType().Name}.");
+                }
+            }
+            else if (_currentTenantId.HasValue &&
+                     property.IsModified &&
+                     (Guid)property.CurrentValue! != (Guid)property.OriginalValue!)
+            {
+                throw new InvalidOperationException("TenantId cannot be changed.");
+            }
+        }
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        ApplyTenantRules();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override async Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        ApplyTenantRules();
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private WorkTransaction? _currentTransaction;
+
+    public IWorkTransaction? CurrentTransaction => _currentTransaction;
+
+    public async Task<IWorkTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default)
+    {
+        if (_currentTransaction is not null)
+        {
+            return new WorkTransaction(_currentTransaction.Transaction, isOwner: false);
+        }
+
+        var transaction = await Database.BeginTransactionAsync(cancellationToken);
+        _currentTransaction = new WorkTransaction(transaction, isOwner: true,
+            onDispose: () => _currentTransaction = null);
+        return _currentTransaction;
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -60,5 +177,21 @@ public sealed class AppDbContext : DbContext, IUnitOfWork
         modelBuilder.Entity<RefreshToken>().HasQueryFilter(e => e.TenantId == _currentTenantId);
         modelBuilder.Entity<PasswordResetToken>().HasQueryFilter(e => e.TenantId == _currentTenantId);
         modelBuilder.Entity<AuditEntry>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<Location>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<Department>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<Vendor>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<CustomFieldDefinition>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<AssetCustomFieldValue>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<AssetFile>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<AuditCampaign>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<AuditCampaignItem>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<Notification>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<AssetRequest>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<MaintenanceSchedule>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<ApiKey>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<Webhook>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<WebhookDelivery>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<SavedView>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<OutboxMessage>().HasQueryFilter(e => e.TenantId == _currentTenantId);
     }
 }

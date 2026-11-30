@@ -3,14 +3,21 @@ using AssetTagBD.Application.Common.Interfaces;
 
 namespace AssetTagBD.API.Services;
 
-/// <summary>Reads the authenticated user's claims from the current HTTP context.</summary>
+/// <summary>
+/// Reads identity only from the authenticated ClaimsPrincipal populated by
+/// JwtBearer. Unsigned token payloads are never parsed: doing so would let any
+/// anonymous endpoint that touches ICurrentUserService become an auth bypass.
+/// Background workers use ITenantOverride explicitly instead.
+/// </summary>
 public sealed class CurrentUserService : ICurrentUserService
 {
     private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly ITenantOverride _tenantOverride;
 
-    public CurrentUserService(IHttpContextAccessor httpContextAccessor)
+    public CurrentUserService(IHttpContextAccessor httpContextAccessor, ITenantOverride tenantOverride)
     {
         _httpContextAccessor = httpContextAccessor;
+        _tenantOverride = tenantOverride;
     }
 
     private ClaimsPrincipal? User => _httpContextAccessor.HttpContext?.User;
@@ -32,6 +39,8 @@ public sealed class CurrentUserService : ICurrentUserService
     {
         get
         {
+            var overrideId = _tenantOverride.TenantId;
+            if (overrideId.HasValue) return overrideId;
             var value = User?.FindFirst("tenant_id")?.Value;
             return Guid.TryParse(value, out var id) ? id : null;
         }

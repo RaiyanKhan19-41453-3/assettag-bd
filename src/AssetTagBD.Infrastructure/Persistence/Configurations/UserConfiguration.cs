@@ -32,6 +32,13 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.Department)
             .HasMaxLength(150);
 
+        builder.Property(u => u.SsoProvider).HasMaxLength(50);
+        builder.Property(u => u.SsoSubject).HasMaxLength(256);
+        builder.Property(u => u.TwoFactorSecret).HasMaxLength(256);
+        builder.HasIndex(u => new { u.SsoProvider, u.SsoSubject });
+        builder.HasOne<Department>().WithMany().HasForeignKey(u => u.DepartmentId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.Property(u => u.TenantId)
             .IsRequired();
 

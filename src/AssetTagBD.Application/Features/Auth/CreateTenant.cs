@@ -27,7 +27,7 @@ public sealed class CreateTenantCommandValidator : AbstractValidator<CreateTenan
         RuleFor(x => x.CompanyName).NotEmpty().MaximumLength(200);
         RuleFor(x => x.AdminFullName).NotEmpty().MaximumLength(150);
         RuleFor(x => x.AdminEmail).NotEmpty().EmailAddress().MaximumLength(256);
-        RuleFor(x => x.Password).NotEmpty().MinimumLength(8);
+        RuleFor(x => x.Password).NotEmpty().MinimumLength(8).Must(password => string.IsNullOrEmpty(password) || System.Text.Encoding.UTF8.GetByteCount(password) <= 72);
     }
 }
 

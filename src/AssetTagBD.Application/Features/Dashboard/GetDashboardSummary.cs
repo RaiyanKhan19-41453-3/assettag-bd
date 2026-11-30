@@ -14,15 +14,18 @@ public sealed class GetDashboardSummaryQueryHandler
     private const int RecentActivityLimit = 8;
 
     private readonly IAssetRepository _assets;
+    private readonly IAssetExpansionRepository _expansion;
     private readonly IAssignmentRepository _assignments;
     private readonly IMaintenanceLogRepository _maintenanceLogs;
 
     public GetDashboardSummaryQueryHandler(
         IAssetRepository assets,
+        IAssetExpansionRepository expansion,
         IAssignmentRepository assignments,
         IMaintenanceLogRepository maintenanceLogs)
     {
         _assets = assets;
+        _expansion = expansion;
         _assignments = assignments;
         _maintenanceLogs = maintenanceLogs;
     }
@@ -38,6 +41,9 @@ public sealed class GetDashboardSummaryQueryHandler
         var assigned = await _assets.CountByStatusAsync(AssetStatus.Assigned, cancellationToken);
         var underMaintenance = await _assets.CountByStatusAsync(AssetStatus.UnderMaintenance, cancellationToken);
         var retired = await _assets.CountByStatusAsync(AssetStatus.Retired, cancellationToken);
+        var allAssets = await _expansion.GetAllForExportAsync(cancellationToken);
+        var disposedAssets = allAssets.Count(a => a.Status == AssetStatus.Disposed);
+        var bookValue = allAssets.Sum(a => a.PurchaseCost ?? 0m);
         var activeAssignments = await _assignments.CountActiveAsync(cancellationToken);
 
         var reported = await _maintenanceLogs.CountByStatusAsync(MaintenanceStatus.Reported, cancellationToken);
@@ -71,7 +77,9 @@ public sealed class GetDashboardSummaryQueryHandler
             retired,
             activeAssignments,
             reported + inProgress,
-            activity);
+            activity,
+            bookValue,
+            disposedAssets);
 
         return Result.Success(summary);
     }

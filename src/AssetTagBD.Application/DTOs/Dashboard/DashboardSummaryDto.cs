@@ -14,4 +14,6 @@ public sealed record DashboardSummaryDto(
     int RetiredAssets,
     int ActiveAssignments,
     int OpenMaintenanceTickets,
-    IReadOnlyList<ActivityDto> RecentActivity);
+    IReadOnlyList<ActivityDto> RecentActivity,
+    decimal? BookValue = null,
+    int DisposedAssets = 0);

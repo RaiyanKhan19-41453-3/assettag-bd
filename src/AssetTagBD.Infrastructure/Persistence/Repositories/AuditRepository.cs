@@ -19,7 +19,8 @@ public sealed class AuditRepository : IAuditRepository
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        var query = _db.AuditEntries.AsNoTracking().OrderByDescending(e => e.OccurredAt);
+        var query = _db.AuditEntries.AsNoTracking()
+            .OrderByDescending(e => e.OccurredAt).ThenBy(e => e.Id);
         var total = await query.CountAsync(cancellationToken);
         var items = await query.Skip((pageNumber - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
         return PagedResult<AuditEntry>.Create(items, pageNumber, pageSize, total);

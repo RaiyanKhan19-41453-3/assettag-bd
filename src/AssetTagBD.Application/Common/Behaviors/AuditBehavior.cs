@@ -21,16 +21,19 @@ public sealed class AuditBehavior<TRequest, TResponse> : IPipelineBehavior<TRequ
         "RefreshTokenCommand",
         "RevokeTokenCommand",
         "ForgotPasswordCommand",
-        "ResetPasswordCommand"
+        "ResetPasswordCommand",
+        "VerifyEmailCommand"
     };
 
     private readonly IAuditWriter _audit;
     private readonly ICurrentUserService _currentUser;
+    private readonly IUnitOfWork _unitOfWork;
 
-    public AuditBehavior(IAuditWriter audit, ICurrentUserService currentUser)
+    public AuditBehavior(IAuditWriter audit, ICurrentUserService currentUser, IUnitOfWork unitOfWork)
     {
         _audit = audit;
         _currentUser = currentUser;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<TResponse> Handle(
@@ -38,31 +41,68 @@ public sealed class AuditBehavior<TRequest, TResponse> : IPipelineBehavior<TRequ
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
-        var response = await next();
+        // One transaction for the command's changes AND its audit entry. A
+        // handler that opens its own transaction joins this one instead of
+        // nesting (which Npgsql does not support).
+        var isCommand = typeof(TRequest).Name.EndsWith("Command", StringComparison.Ordinal);
+        var ownsTransaction = isCommand && _unitOfWork.CurrentTransaction is null;
+        var transaction = ownsTransaction
+            ? await _unitOfWork.BeginTransactionAsync(cancellationToken)
+            : null;
 
-        var name = typeof(TRequest).Name;
-        if (!name.EndsWith("Command", StringComparison.Ordinal) || ExcludedCommands.Contains(name))
+        try
         {
+            var response = await next();
+
+            // Expected failures are NOT rolled back here: some commands (refresh
+            // token replay) deliberately write security containment records while
+            // returning a failure result. Individual handlers own rollback when needed.
+            var name = typeof(TRequest).Name;
+            var shouldAudit = name.EndsWith("Command", StringComparison.Ordinal) &&
+                              !ExcludedCommands.Contains(name) &&
+                              response is not IResultMarker { IsSuccess: false };
+
+            if (shouldAudit)
+            {
+                var properties = typeof(TRequest).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+                var entityId = FindEntityId(properties, request) ?? FindResponseEntityId(response);
+                var action = name[..^"Command".Length];
+                await _audit.RecordAsync(new AuditRecord(
+                    Action: action,
+                    EntityType: EntityTypeFrom(action),
+                    EntityId: entityId,
+                    Details: BuildDetails(properties, request)),
+                    cancellationToken);
+            }
+
+            if (ownsTransaction && transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
             return response;
         }
-
-        if (response is IResultMarker { IsSuccess: false })
+        catch
         {
-            return response;
+            if (ownsTransaction && transaction is not null)
+            {
+                try
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                }
+                catch
+                {
+                    // Never mask the original handler failure with a rollback error.
+                }
+            }
+            throw;
         }
-
-        var properties = typeof(TRequest).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        var entityId = FindEntityId(properties, request) ?? FindResponseEntityId(response);
-
-        var action = name[..^"Command".Length];
-        await _audit.RecordAsync(new AuditRecord(
-            Action: action,
-            EntityType: EntityTypeFrom(action),
-            EntityId: entityId,
-            Details: BuildDetails(properties, request)),
-            cancellationToken);
-
-        return response;
+        finally
+        {
+            if (ownsTransaction && transaction is not null)
+            {
+                await transaction.DisposeAsync();
+            }
+        }
     }
 
     private static Guid? FindEntityId(PropertyInfo[] properties, object request)
@@ -81,7 +121,13 @@ public sealed class AuditBehavior<TRequest, TResponse> : IPipelineBehavior<TRequ
 
     private static string EntityTypeFrom(string action)
     {
-        string[] verbs = ["Create", "Update", "Delete", "Assign", "Return", "Report", "Resolve", "Import"];
+        string[] verbs =
+        [
+            "Create", "Update", "Delete", "Assign", "Return", "Report", "Resolve", "Import",
+            "Dispose", "Transfer", "Approve", "Reject", "Fulfill", "Complete", "Cancel",
+            "Record", "Start", "Generate", "Schedule", "Issue", "Verify", "Revoke", "Upload",
+            "Save", "Mark", "Add", "Remove", "Enroll", "Disable"
+        ];
         foreach (var verb in verbs)
         {
             if (action.StartsWith(verb, StringComparison.Ordinal) && action.Length > verb.Length)
@@ -109,31 +155,50 @@ public sealed class AuditBehavior<TRequest, TResponse> : IPipelineBehavior<TRequ
         return idProperty.GetValue(value) is Guid guid ? guid : null;
     }
 
+    /// <summary>
+    /// Allowlist, not a blocklist. Anything not explicitly named here (signature
+    /// payloads, API key material, webhook secrets, file bytes, TOTP secrets) can
+    /// never reach the append-only audit log.
+    /// </summary>
+    private static readonly HashSet<string> SafeProperties = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Id", "AssetId", "AssetTag", "Category", "Status", "PurchaseDate", "WarrantyExpiryDate",
+        "DueDate", "NeededBy", "IntervalDays", "CountedAt", "CampaignId", "WebhookId",
+        "ScheduleId", "VendorId", "LocationId", "DepartmentId", "RequestedByUserId",
+        "ReviewedByUserId", "AssignedToUserId", "AssignedByUserId", "ToUserId", "SizeBytes",
+        "PageNumber", "PageSize", "SortBy", "Descending", "IsActive", "IsRead", "IsShared",
+        "PurchaseCost", "UsefulLifeMonths", "FieldType", "DefinitionId", "FromStatus",
+        "ToStatus", "AssetRequestId"
+    };
+
     private static string? BuildDetails(PropertyInfo[] properties, object request)
     {
         var safe = new Dictionary<string, object?>();
 
         foreach (var property in properties)
         {
-            var propertyName = property.Name;
-            if (propertyName.Contains("Password", StringComparison.OrdinalIgnoreCase) ||
-                propertyName.Contains("Token", StringComparison.OrdinalIgnoreCase) ||
-                propertyName.Contains("FileContent", StringComparison.OrdinalIgnoreCase) ||
-                propertyName.Contains("Secret", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
+            if (!SafeProperties.Contains(property.Name)) continue;
 
             var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
             var isSimple = type.IsPrimitive || type.IsEnum ||
-                           type == typeof(string) || type == typeof(Guid) || type == typeof(DateTime);
+                           type == typeof(string) || type == typeof(Guid) || type == typeof(DateTime) ||
+                           type == typeof(decimal);
 
             if (isSimple)
             {
-                safe[propertyName] = property.GetValue(request);
+                safe[property.Name] = property.GetValue(request);
             }
         }
 
-        return safe.Count == 0 ? null : JsonSerializer.Serialize(safe);
+        if (safe.Count == 0) return null;
+
+        var json = JsonSerializer.Serialize(safe);
+        if (json.Length <= 4000) return json;
+        var truncated = json[..4000];
+        while (truncated.Length > 0 && char.IsHighSurrogate(truncated[^1]))
+        {
+            truncated = truncated[..^1];
+        }
+        return truncated;
     }
 }

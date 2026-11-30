@@ -22,6 +22,17 @@ public class User : BaseEntity
 
     public string? Department { get; set; }
 
+    public Guid? DepartmentId { get; set; }
+
+    public string? SsoProvider { get; set; }
+
+    public string? SsoSubject { get; set; }
+
+    public bool TwoFactorEnabled { get; set; }
+
+    /// <summary>TOTP secret. Redacted from logs; never returned by any API.</summary>
+    public string? TwoFactorSecret { get; set; }
+
     /// <summary>The organisation this user belongs to.</summary>
     public Guid TenantId { get; set; }
 

@@ -28,6 +28,7 @@ public sealed class CreateMaintenanceLogCommandHandler
     private readonly IAssetRepository _assets;
     private readonly IUserRepository _users;
     private readonly IMaintenanceLogRepository _maintenanceLogs;
+    private readonly IOutboxWriter _outbox;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
 
@@ -35,12 +36,14 @@ public sealed class CreateMaintenanceLogCommandHandler
         IAssetRepository assets,
         IUserRepository users,
         IMaintenanceLogRepository maintenanceLogs,
+        IOutboxWriter outbox,
         IUnitOfWork unitOfWork,
         ICurrentUserService currentUser)
     {
         _assets = assets;
         _users = users;
         _maintenanceLogs = maintenanceLogs;
+        _outbox = outbox;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
     }
@@ -60,10 +63,10 @@ public sealed class CreateMaintenanceLogCommandHandler
             return Result.Failure<MaintenanceLogDto>(AppErrors.NotFound("Asset", request.AssetId));
         }
 
-        if (asset.Status == AssetStatus.Retired)
+        if (asset.Status is AssetStatus.Retired or AssetStatus.Disposed)
         {
             return Result.Failure<MaintenanceLogDto>(
-                AppErrors.Conflict("Maintenance cannot be reported for a retired asset."));
+                AppErrors.Conflict("Maintenance cannot be reported for a retired or disposed asset."));
         }
 
         var reporter = await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken);
@@ -86,6 +89,10 @@ public sealed class CreateMaintenanceLogCommandHandler
         asset.Status = AssetStatus.UnderMaintenance;
 
         await _maintenanceLogs.AddAsync(log, cancellationToken);
+        await _outbox.EnqueueAsync(
+            "webhook:MaintenanceReported",
+            new { LogId = log.Id, AssetId = asset.Id, asset.AssetTag },
+            cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success(MaintenanceLogDto.FromEntity(log));

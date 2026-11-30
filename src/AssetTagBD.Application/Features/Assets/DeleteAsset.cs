@@ -1,5 +1,6 @@
 using AssetTagBD.Application.Common.Interfaces;
 using AssetTagBD.Application.Common.Models;
+using AssetTagBD.Domain.Enums;
 using FluentValidation;
 using MediatR;
 
@@ -19,15 +20,18 @@ public sealed class DeleteAssetCommandHandler : IRequestHandler<DeleteAssetComma
 {
     private readonly IAssetRepository _assets;
     private readonly IAssignmentRepository _assignments;
+    private readonly IMaintenanceLogRepository _maintenanceLogs;
     private readonly IUnitOfWork _unitOfWork;
 
     public DeleteAssetCommandHandler(
         IAssetRepository assets,
         IAssignmentRepository assignments,
+        IMaintenanceLogRepository maintenanceLogs,
         IUnitOfWork unitOfWork)
     {
         _assets = assets;
         _assignments = assignments;
+        _maintenanceLogs = maintenanceLogs;
         _unitOfWork = unitOfWork;
     }
 
@@ -45,6 +49,13 @@ public sealed class DeleteAssetCommandHandler : IRequestHandler<DeleteAssetComma
         {
             return Result.Failure<bool>(AppErrors.Conflict(
                 "Return the asset before deleting it so the audit trail is preserved."));
+        }
+
+        var logs = await _maintenanceLogs.GetByAssetIdAsync(asset.Id, cancellationToken);
+        if (logs.Any(log => log.Status is MaintenanceStatus.Reported or MaintenanceStatus.InProgress))
+        {
+            return Result.Failure<bool>(AppErrors.Conflict(
+                "Resolve open maintenance tickets before deleting this asset."));
         }
 
         // Soft delete: the asset disappears from every filtered query, but its

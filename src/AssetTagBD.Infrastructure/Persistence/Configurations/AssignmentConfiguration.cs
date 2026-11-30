@@ -20,6 +20,11 @@ public sealed class AssignmentConfiguration : IEntityTypeConfiguration<Assignmen
         builder.Property(a => a.ConditionNotes)
             .HasMaxLength(1000);
 
+        builder.Property(a => a.HandoverSignatureDataUrl).HasMaxLength(4000);
+        builder.Property(a => a.UpdatedAt).IsRequired();
+        builder.Property(a => a.RowVersion).IsRowVersion().IsConcurrencyToken();
+        builder.HasIndex(a => new { a.TenantId, a.AssignedToUserId, a.ReturnedDate });
+
         builder.Property(a => a.TenantId)
             .IsRequired();
 

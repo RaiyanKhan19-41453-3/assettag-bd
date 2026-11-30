@@ -14,7 +14,7 @@ public sealed class ResetPasswordCommandValidator : AbstractValidator<ResetPassw
     {
         RuleFor(x => x.Email).NotEmpty().EmailAddress();
         RuleFor(x => x.Token).NotEmpty();
-        RuleFor(x => x.NewPassword).NotEmpty().MinimumLength(8);
+        RuleFor(x => x.NewPassword).NotEmpty().MinimumLength(8).Must(password => string.IsNullOrEmpty(password) || System.Text.Encoding.UTF8.GetByteCount(password) <= 72);
     }
 }
 
@@ -42,8 +42,15 @@ public sealed class ResetPasswordCommandHandler : IRequestHandler<ResetPasswordC
 
     public async Task<Result<bool>> Handle(ResetPasswordCommand request, CancellationToken cancellationToken)
     {
-        var token = await _resetTokens.GetByHashAsync(
-            ForgotPasswordCommandHandler.Hash(request.Token), cancellationToken);
+        // Email-verification tokens share this table with a "verify_" prefix;
+        // they must never be accepted as password-reset secrets.
+        if (request.Token.StartsWith("verify_", StringComparison.OrdinalIgnoreCase))
+        {
+            return Result.Failure<bool>(AppErrors.BadRequest("This password reset link is invalid."));
+        }
+
+        var token = await _resetTokens.GetByHashAndTypeAsync(
+            ForgotPasswordCommandHandler.Hash(request.Token), "Reset", cancellationToken);
 
         if (token is null)
         {
@@ -70,14 +77,14 @@ public sealed class ResetPasswordCommandHandler : IRequestHandler<ResetPasswordC
         // Conditional UPDATE is the real single-use guard - two concurrent
         // requests cannot both consume the same token.
         var consumed = await _resetTokens.TryConsumeAsync(
-            ForgotPasswordCommandHandler.Hash(request.Token), DateTime.UtcNow, cancellationToken);
+            ForgotPasswordCommandHandler.Hash(request.Token), "Reset", DateTime.UtcNow, cancellationToken);
         if (!consumed)
         {
             return Result.Failure<bool>(AppErrors.BadRequest("This password reset link is invalid or has expired."));
         }
 
         // Any other outstanding reset links for this user become useless too.
-        await _resetTokens.RevokeUnusedForUserAsync(user.Id, DateTime.UtcNow, cancellationToken);
+        await _resetTokens.RevokeUnusedForUserAsync(user.Id, "Reset", DateTime.UtcNow, cancellationToken);
 
         user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
         user.TokenVersion++; // invalidates every access token issued before this reset
@@ -85,7 +92,7 @@ public sealed class ResetPasswordCommandHandler : IRequestHandler<ResetPasswordC
         // Logging out every session is the safe default after a password change.
         await _refreshTokens.RevokeAllForUserAsync(user.Id, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction.IsOwner) await transaction.CommitAsync(cancellationToken);
 
         return Result.Success(true);
     }

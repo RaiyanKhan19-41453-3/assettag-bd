@@ -13,7 +13,10 @@ public sealed record AssignmentDto(
     string AssignedByUserName,
     DateTime AssignedDate,
     DateTime? ReturnedDate,
-    string? ConditionNotes)
+    string? ConditionNotes,
+    DateTime? DueDate = null,
+    string? HandoverSignatureDataUrl = null,
+    DateTime? SignedAt = null)
 {
     public static AssignmentDto FromEntity(Assignment assignment) =>
         new(
@@ -27,5 +30,8 @@ public sealed record AssignmentDto(
             assignment.AssignedByUser.FullName,
             assignment.AssignedDate,
             assignment.ReturnedDate,
-            assignment.ConditionNotes);
+            assignment.ConditionNotes,
+            assignment.DueDate,
+            assignment.HandoverSignatureDataUrl,
+            assignment.SignedAt);
 }

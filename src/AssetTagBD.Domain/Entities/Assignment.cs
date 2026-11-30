@@ -21,6 +21,18 @@ public class Assignment : BaseEntity
 
     public string? ConditionNotes { get; set; }
 
+    public DateTime? DueDate { get; set; }
+
+    /// <summary>Base64 PNG of the handover signature; redacted from audit logs.</summary>
+    public string? HandoverSignatureDataUrl { get; set; }
+
+    public DateTime? SignedAt { get; set; }
+
+    /// <summary>Optimistic concurrency token — 409 on stale updates.</summary>
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
+
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
     /// <summary>Denormalised from the asset so query filters apply to history rows too.</summary>
     public Guid TenantId { get; set; }
 

@@ -20,4 +20,13 @@ public sealed class UsersController : ApiControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll([FromQuery] UserRole? role, CancellationToken cancellationToken) =>
         ToActionResult(await _mediator.Send(new GetUsersQuery(role), cancellationToken));
+
+    [HttpGet("paged")]
+    public async Task<IActionResult> GetPaged(
+        [FromQuery] UserRole? role,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default) =>
+        ToActionResult(await _mediator.Send(
+            new GetUsersPagedQuery(role, pageNumber, pageSize), cancellationToken));
 }

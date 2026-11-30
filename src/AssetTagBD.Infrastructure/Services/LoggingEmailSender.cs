@@ -32,4 +32,26 @@ public sealed class LoggingEmailSender : IEmailSender
         _logger.LogWarning("[DEV ONLY] Password reset requested for {Email}. Token: {Token}", email, token);
         return Task.CompletedTask;
     }
+
+    /// <summary>
+    /// Same production guard as password reset: without SMTP we fail loudly
+    /// instead of silently dropping verification mail.
+    /// </summary>
+    public Task SendAsync(string to, string subject, string htmlBody, CancellationToken ct = default)
+    {
+        EnsureConfigured();
+        _logger.LogWarning(
+            "[DEV ONLY] Transactional email to {Email}. Subject: {Subject}. Body: {Body}",
+            to, subject, htmlBody);
+        return Task.CompletedTask;
+    }
+
+    private void EnsureConfigured()
+    {
+        if (!_settings.ExposeResetTokenInResponse)
+        {
+            throw new InvalidOperationException(
+                "No email sender is configured. Set Email:Smtp:Host to enable transactional email.");
+        }
+    }
 }

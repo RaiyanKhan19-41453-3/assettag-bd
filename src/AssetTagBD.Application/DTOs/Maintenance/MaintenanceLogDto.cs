@@ -12,7 +12,9 @@ public sealed record MaintenanceLogDto(
     string IssueDescription,
     MaintenanceStatus Status,
     DateTime CreatedAt,
-    DateTime? ResolvedAt)
+    DateTime? ResolvedAt,
+    Guid? ScheduleId = null,
+    DateTime? DueDate = null)
 {
     public static MaintenanceLogDto FromEntity(MaintenanceLog log) =>
         new(
@@ -24,5 +26,7 @@ public sealed record MaintenanceLogDto(
             log.IssueDescription,
             log.Status,
             log.CreatedAt,
-            log.ResolvedAt);
+            log.ResolvedAt,
+            log.ScheduleId,
+            log.DueDate);
 }

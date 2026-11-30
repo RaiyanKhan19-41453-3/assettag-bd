@@ -15,7 +15,14 @@ public sealed record UpdateAssetCommand(
     string? SerialNumber,
     DateTime PurchaseDate,
     DateTime? WarrantyExpiryDate,
-    AssetStatus Status) : IRequest<Result<AssetDto>>;
+    AssetStatus Status,
+    Dictionary<string, string>? CustomFieldValues = null,
+    decimal? PurchaseCost = null,
+    Guid? VendorId = null,
+    Guid? LocationId = null,
+    Guid? DepartmentId = null,
+    string? Barcode = null,
+    int? UsefulLifeMonths = null) : IRequest<Result<AssetDto>>;
 
 public sealed class UpdateAssetCommandValidator : AbstractValidator<UpdateAssetCommand>
 {
@@ -31,6 +38,12 @@ public sealed class UpdateAssetCommandValidator : AbstractValidator<UpdateAssetC
             .GreaterThan(x => x.PurchaseDate)
             .When(x => x.WarrantyExpiryDate.HasValue)
             .WithMessage("Warranty expiry date must be after the purchase date.");
+        RuleFor(x => x.CustomFieldValues).Must(values => values is null ||
+            values.Keys.All(key => !string.IsNullOrWhiteSpace(key) && key.Length <= 100))
+            .WithMessage("Custom field keys must be non-empty and at most 100 characters.");
+        RuleFor(x => x.PurchaseCost).GreaterThanOrEqualTo(0).When(x => x.PurchaseCost.HasValue);
+        RuleFor(x => x.Barcode).MaximumLength(100);
+        RuleFor(x => x.UsefulLifeMonths).InclusiveBetween(1, 1200).When(x => x.UsefulLifeMonths.HasValue);
     }
 }
 
@@ -39,17 +52,20 @@ public sealed class UpdateAssetCommandHandler : IRequestHandler<UpdateAssetComma
     private readonly IAssetRepository _assets;
     private readonly IAssignmentRepository _assignments;
     private readonly IMaintenanceLogRepository _maintenanceLogs;
+    private readonly ICustomFieldRepository _customFields;
     private readonly IUnitOfWork _unitOfWork;
 
     public UpdateAssetCommandHandler(
         IAssetRepository assets,
         IAssignmentRepository assignments,
         IMaintenanceLogRepository maintenanceLogs,
+        ICustomFieldRepository customFields,
         IUnitOfWork unitOfWork)
     {
         _assets = assets;
         _assignments = assignments;
         _maintenanceLogs = maintenanceLogs;
+        _customFields = customFields;
         _unitOfWork = unitOfWork;
     }
 
@@ -62,6 +78,12 @@ public sealed class UpdateAssetCommandHandler : IRequestHandler<UpdateAssetComma
             return Result.Failure<AssetDto>(AppErrors.NotFound("Asset", request.Id));
         }
 
+        if (asset.Status == AssetStatus.Disposed || request.Status == AssetStatus.Disposed)
+        {
+            return Result.Failure<AssetDto>(AppErrors.Conflict(
+                "A disposed asset cannot be updated; use the dispose workflow."));
+        }
+
         // Status must stay consistent with the assignment record. Editing it
         // directly would leave the asset unassignable or unreturnable.
         var activeAssignment = await _assignments.GetActiveByAssetIdAsync(asset.Id, cancellationToken);
@@ -71,16 +93,10 @@ public sealed class UpdateAssetCommandHandler : IRequestHandler<UpdateAssetComma
                 "Use the assign workflow to mark an asset as Assigned."));
         }
 
-        if (request.Status == AssetStatus.Available && activeAssignment is not null)
+        if (request.Status is (AssetStatus.Available or AssetStatus.Retired) && activeAssignment is not null)
         {
             return Result.Failure<AssetDto>(AppErrors.Conflict(
-                "Return the asset before marking it Available."));
-        }
-
-        if (request.Status == AssetStatus.Retired && activeAssignment is not null)
-        {
-            return Result.Failure<AssetDto>(AppErrors.Conflict(
-                "Return the asset before retiring it."));
+                "Return the asset before changing its status."));
         }
 
         var logs = await _maintenanceLogs.GetByAssetIdAsync(asset.Id, cancellationToken);
@@ -92,10 +108,10 @@ public sealed class UpdateAssetCommandHandler : IRequestHandler<UpdateAssetComma
                 "Report a maintenance issue before marking the asset UnderMaintenance."));
         }
 
-        if (request.Status == AssetStatus.Available && hasOpenTicket)
+        if (hasOpenTicket && request.Status != AssetStatus.UnderMaintenance)
         {
             return Result.Failure<AssetDto>(AppErrors.Conflict(
-                "Resolve open maintenance issues before marking the asset Available."));
+                "Resolve open maintenance issues before changing the asset status."));
         }
 
         asset.Name = request.Name.Trim();
@@ -104,10 +120,43 @@ public sealed class UpdateAssetCommandHandler : IRequestHandler<UpdateAssetComma
         asset.PurchaseDate = request.PurchaseDate.AsUtc();
         asset.WarrantyExpiryDate = request.WarrantyExpiryDate.AsUtc();
         asset.Status = request.Status;
+        asset.PurchaseCost = request.PurchaseCost;
+        asset.VendorId = request.VendorId;
+        asset.LocationId = request.LocationId;
+        asset.DepartmentId = request.DepartmentId;
+        asset.Barcode = string.IsNullOrWhiteSpace(request.Barcode) ? null : request.Barcode.Trim();
+        asset.UsefulLifeMonths = request.UsefulLifeMonths;
 
         _assets.Update(asset);
+
+        // Always re-validate against the NEW category, merging stored values
+        // with the request. Otherwise changing category can bypass required fields.
+        var definitions = await _customFields.GetForCategoryAsync(request.Category, cancellationToken);
+        var keysById = definitions.ToDictionary(d => d.Id.ToString(), d => d.Key);
+        var stored = await _customFields.GetValuesAsync(asset.Id, cancellationToken);
+        var merged = stored.ToDictionary(
+            value => keysById.TryGetValue(value.DefinitionId.ToString(), out var key)
+                ? key : value.DefinitionId.ToString(),
+            value => value.Value ?? string.Empty);
+        foreach (var supplied in request.CustomFieldValues ?? new Dictionary<string, string>())
+        {
+            merged[supplied.Key] = supplied.Value;
+        }
+
+        var (values, customError) = await AssetCustomFieldWriter.ValidateAndBuildAsync(
+            _customFields, request.Category, asset.Id, asset.TenantId, merged, cancellationToken);
+        if (customError is not null)
+        {
+            return Result.Failure<AssetDto>(AppErrors.BadRequest(customError));
+        }
+        await _customFields.ReplaceValuesAsync(asset.Id, values, cancellationToken);
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(AssetDto.FromEntity(asset));
+        var customValues = request.CustomFieldValues is null
+            ? null
+            : await AssetDto.ReadCustomValuesAsync(_customFields, asset.Id, cancellationToken);
+
+        return Result.Success(AssetDto.FromEntity(asset, customFieldValues: customValues));
     }
 }

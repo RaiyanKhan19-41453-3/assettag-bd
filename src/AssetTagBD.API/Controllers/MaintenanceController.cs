@@ -28,4 +28,13 @@ public sealed class MaintenanceController : ApiControllerBase
     [HttpGet("asset/{assetId:guid}")]
     public async Task<IActionResult> GetByAsset(Guid assetId, CancellationToken cancellationToken) =>
         ToActionResult(await _mediator.Send(new GetMaintenanceLogsQuery(assetId), cancellationToken));
+
+    [HttpGet("asset/{assetId:guid}/paged")]
+    public async Task<IActionResult> GetByAssetPaged(
+        Guid assetId,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default) =>
+        ToActionResult(await _mediator.Send(
+            new GetMaintenanceLogsPagedQuery(assetId, pageNumber, pageSize), cancellationToken));
 }

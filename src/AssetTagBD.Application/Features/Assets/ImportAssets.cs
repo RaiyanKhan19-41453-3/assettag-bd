@@ -15,14 +15,10 @@ public sealed record ImportAssetsCommand(byte[] FileContent, string FileName)
 
 public sealed class ImportAssetsCommandValidator : AbstractValidator<ImportAssetsCommand>
 {
-    private const int MaxFileSize = 5 * 1024 * 1024;
-
     public ImportAssetsCommandValidator()
     {
         RuleFor(x => x.FileContent)
-            .NotEmpty().WithMessage("Please choose a spreadsheet file.")
-            .Must(content => content.Length <= MaxFileSize)
-            .WithMessage("The spreadsheet must be smaller than 5 MB.");
+            .NotEmpty().WithMessage("Please choose a spreadsheet file.");
 
         RuleFor(x => x.FileName)
             .Must(name => name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) ||
@@ -87,10 +83,18 @@ public sealed class ImportAssetsCommandHandler : IRequestHandler<ImportAssetsCom
             if (row.SerialNumber is { Length: > 100 }) rowErrors.Add("Serial number is longer than 100 characters.");
 
             var category = AssetCategory.Other;
-            if (!string.IsNullOrWhiteSpace(row.Category) &&
-                !Enum.TryParse(row.Category, ignoreCase: true, out category))
+            if (!string.IsNullOrWhiteSpace(row.Category) && int.TryParse(row.Category, out _))
             {
                 rowErrors.Add($"Unknown category '{row.Category}'.");
+            }
+            else if (!string.IsNullOrWhiteSpace(row.Category))
+            {
+                if (!Enum.TryParse(row.Category, ignoreCase: true, out category) ||
+                    !Enum.IsDefined(category))
+                {
+                    category = AssetCategory.Other;
+                    rowErrors.Add($"Unknown category '{row.Category}'.");
+                }
             }
 
             if (!TryParseDate(row.PurchaseDate, out var purchaseDate))

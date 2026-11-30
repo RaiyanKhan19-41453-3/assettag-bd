@@ -19,7 +19,7 @@ public sealed class AuditWriter : IAuditWriter
     {
         _db.AuditEntries.Add(new AuditEntry
         {
-            TenantId = _currentUser.TenantId ?? Guid.Empty,
+            TenantId = record.TenantId ?? _currentUser.TenantId ?? Guid.Empty,
             ActorUserId = _currentUser.UserId,
             Actor = _currentUser.Email ?? _currentUser.UserId?.ToString() ?? "System",
             Action = record.Action,

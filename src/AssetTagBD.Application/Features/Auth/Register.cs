@@ -18,7 +18,7 @@ public sealed record RegisterCommand(
     string Email,
     string Password,
     UserRole Role,
-    string? Department) : IRequest<Result<AuthResponseDto>>;
+    string? Department) : IRequest<Result<UserDto>>;
 
 public sealed class RegisterCommandValidator : AbstractValidator<RegisterCommand>
 {
@@ -26,49 +26,43 @@ public sealed class RegisterCommandValidator : AbstractValidator<RegisterCommand
     {
         RuleFor(x => x.FullName).NotEmpty().MaximumLength(150);
         RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(256);
-        RuleFor(x => x.Password).NotEmpty().MinimumLength(8);
+        RuleFor(x => x.Password).NotEmpty().MinimumLength(8).Must(password => string.IsNullOrEmpty(password) || System.Text.Encoding.UTF8.GetByteCount(password) <= 72);
         RuleFor(x => x.Role).IsInEnum();
         RuleFor(x => x.Department).MaximumLength(150);
     }
 }
 
-public sealed class RegisterCommandHandler : IRequestHandler<RegisterCommand, Result<AuthResponseDto>>
+public sealed class RegisterCommandHandler : IRequestHandler<RegisterCommand, Result<UserDto>>
 {
     private readonly IUserRepository _users;
     private readonly IPasswordHasher _passwordHasher;
-    private readonly IJwtTokenGenerator _tokenGenerator;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
-    private readonly IRefreshTokenService _refreshTokens;
 
     public RegisterCommandHandler(
         IUserRepository users,
         IPasswordHasher passwordHasher,
-        IJwtTokenGenerator tokenGenerator,
         IUnitOfWork unitOfWork,
-        ICurrentUserService currentUser,
-        IRefreshTokenService refreshTokens)
+        ICurrentUserService currentUser)
     {
         _users = users;
         _passwordHasher = passwordHasher;
-        _tokenGenerator = tokenGenerator;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
-        _refreshTokens = refreshTokens;
     }
 
-    public async Task<Result<AuthResponseDto>> Handle(RegisterCommand request, CancellationToken cancellationToken)
+    public async Task<Result<UserDto>> Handle(RegisterCommand request, CancellationToken cancellationToken)
     {
         if (!_currentUser.TenantId.HasValue)
         {
-            return Result.Failure<AuthResponseDto>(AppErrors.Unauthorized("An active tenant is required."));
+            return Result.Failure<UserDto>(AppErrors.Unauthorized("An active tenant is required."));
         }
 
         var email = request.Email.Trim().ToLowerInvariant();
 
         if (await _users.EmailExistsGloballyAsync(email, cancellationToken))
         {
-            return Result.Failure<AuthResponseDto>(AppErrors.Conflict("An account with this email already exists."));
+            return Result.Failure<UserDto>(AppErrors.Conflict("An account with this email already exists."));
         }
 
         var user = new User
@@ -84,9 +78,7 @@ public sealed class RegisterCommandHandler : IRequestHandler<RegisterCommand, Re
         await _users.AddAsync(user, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var (token, expiresAt) = _tokenGenerator.GenerateToken(user);
-        var refreshToken = await _refreshTokens.IssueAsync(user, cancellationToken);
-
-        return Result.Success(new AuthResponseDto(token, refreshToken, expiresAt, UserDto.FromEntity(user)));
+        // Never hand the inviter a session belonging to the invited user.
+        return Result.Success(UserDto.FromEntity(user));
     }
 }

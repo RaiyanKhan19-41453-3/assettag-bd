@@ -97,6 +97,10 @@ public interface IPasswordResetRepository : IRepository<PasswordResetToken>
 
     /// <summary>Atomically marks an unexpired, unused token as used. Returns false if it was already consumed.</summary>
     Task<bool> TryConsumeAsync(string tokenHash, DateTime usedAt, CancellationToken cancellationToken = default);
+
+    Task<PasswordResetToken?> GetByHashAndTypeAsync(string tokenHash, string tokenType, CancellationToken ct = default);
+    Task RevokeUnusedForUserAsync(Guid userId, string tokenType, DateTime usedAt, CancellationToken ct = default);
+    Task<bool> TryConsumeAsync(string tokenHash, string tokenType, DateTime usedAt, CancellationToken ct = default);
 }
 
 public interface IAssignmentRepository : IRepository<Assignment>

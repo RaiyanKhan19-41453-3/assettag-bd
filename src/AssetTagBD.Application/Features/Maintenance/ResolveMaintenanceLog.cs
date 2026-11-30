@@ -23,17 +23,20 @@ public sealed class ResolveMaintenanceLogCommandHandler
     private readonly IMaintenanceLogRepository _maintenanceLogs;
     private readonly IAssetRepository _assets;
     private readonly IAssignmentRepository _assignments;
+    private readonly IOutboxWriter _outbox;
     private readonly IUnitOfWork _unitOfWork;
 
     public ResolveMaintenanceLogCommandHandler(
         IMaintenanceLogRepository maintenanceLogs,
         IAssetRepository assets,
         IAssignmentRepository assignments,
+        IOutboxWriter outbox,
         IUnitOfWork unitOfWork)
     {
         _maintenanceLogs = maintenanceLogs;
         _assets = assets;
         _assignments = assignments;
+        _outbox = outbox;
         _unitOfWork = unitOfWork;
     }
 
@@ -70,6 +73,10 @@ public sealed class ResolveMaintenanceLogCommandHandler
         }
 
         _maintenanceLogs.Update(log);
+        await _outbox.EnqueueAsync(
+            "webhook:MaintenanceResolved",
+            new { log.Id, log.AssetId },
+            cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success(MaintenanceLogDto.FromEntity(log));

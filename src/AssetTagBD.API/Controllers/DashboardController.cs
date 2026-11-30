@@ -19,4 +19,8 @@ public sealed class DashboardController : ApiControllerBase
     [HttpGet("summary")]
     public async Task<IActionResult> Summary(CancellationToken cancellationToken) =>
         ToActionResult(await _mediator.Send(new GetDashboardSummaryQuery(), cancellationToken));
+
+    [HttpGet("alerts")]
+    public async Task<IActionResult> Alerts(CancellationToken cancellationToken) =>
+        ToActionResult(await _mediator.Send(new GetAlertsQuery(), cancellationToken));
 }

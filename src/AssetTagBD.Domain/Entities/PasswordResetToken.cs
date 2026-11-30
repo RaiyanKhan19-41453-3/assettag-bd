@@ -9,6 +9,9 @@ public class PasswordResetToken : BaseEntity
 
     public string TokenHash { get; set; } = string.Empty;
 
+    /// <summary>"Reset" or "Verify" — keeps the two flows from revoking each other.</summary>
+    public string TokenType { get; set; } = "Reset";
+
     public DateTime ExpiresAt { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

@@ -81,6 +81,31 @@ internal static class TestServiceRegistration
         services.AddScoped<IAuditRepository, Infrastructure.Persistence.Repositories.AuditRepository>();
         services.AddScoped<IEmailSender, Infrastructure.Services.LoggingEmailSender>();
         services.AddSingleton<IAuthSettings>(new AuthSettings(ExposeResetTokenInResponse: true));
+
+        // Expansion registrations — keep in sync with Infrastructure/DependencyInjection.cs.
+        services.AddSingleton<ITenantOverride, Infrastructure.Services.TenantOverride>();
+        services.AddScoped<ILocationRepository, Infrastructure.Persistence.Repositories.LocationRepository>();
+        services.AddScoped<IDepartmentRepository, Infrastructure.Persistence.Repositories.DepartmentRepository>();
+        services.AddScoped<IVendorRepository, Infrastructure.Persistence.Repositories.VendorRepository>();
+        services.AddScoped<ICustomFieldRepository, Infrastructure.Persistence.Repositories.CustomFieldRepository>();
+        services.AddScoped<IAssetFileRepository, Infrastructure.Persistence.Repositories.AssetFileRepository>();
+        services.AddScoped<IAuditCampaignRepository, Infrastructure.Persistence.Repositories.AuditCampaignRepository>();
+        services.AddScoped<IAuditCampaignItemRepository, Infrastructure.Persistence.Repositories.AuditCampaignItemRepository>();
+        services.AddScoped<INotificationRepository, Infrastructure.Persistence.Repositories.NotificationRepository>();
+        services.AddScoped<IAssetRequestRepository, Infrastructure.Persistence.Repositories.AssetRequestRepository>();
+        services.AddScoped<IMaintenanceScheduleRepository, Infrastructure.Persistence.Repositories.MaintenanceScheduleRepository>();
+        services.AddScoped<IApiKeyRepository, Infrastructure.Persistence.Repositories.ApiKeyRepository>();
+        services.AddScoped<IWebhookRepository, Infrastructure.Persistence.Repositories.WebhookRepository>();
+        services.AddScoped<IWebhookDeliveryRepository, Infrastructure.Persistence.Repositories.WebhookDeliveryRepository>();
+        services.AddScoped<ISavedViewRepository, Infrastructure.Persistence.Repositories.SavedViewRepository>();
+        services.AddScoped<IOutboxRepository, Infrastructure.Persistence.Repositories.OutboxRepository>();
+        services.AddScoped<IAssetExpansionRepository, Infrastructure.Persistence.Repositories.AssetExpansionRepository>();
+        services.AddScoped<IReportWriter, Infrastructure.Services.ReportWriter>();
+        services.AddScoped<ITotpService, Infrastructure.Services.TotpService>();
+        services.AddSingleton<IWebhookSigner, Infrastructure.Services.WebhookSigner>();
+        services.AddScoped<IOutboxWriter, Infrastructure.Services.OutboxWriter>();
+        services.AddSingleton<IObjectStorage, InMemoryObjectStorage>();
+        services.AddSingleton<IFileScanner, AlwaysCleanScanner>();
         services.Configure<JwtSettings>(settings =>
         {
             settings.Secret = "integration-test-secret-at-least-32-characters-long";

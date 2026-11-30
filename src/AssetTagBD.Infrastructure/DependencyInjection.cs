@@ -37,11 +37,53 @@ public static class DependencyInjection
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
         services.AddScoped<IPasswordResetRepository, PasswordResetRepository>();
         services.AddScoped<IRefreshTokenService, RefreshTokenService>();
+        services.AddScoped<ISsoUserLookup, SsoUserLookup>();
         services.AddScoped<IAuditWriter, AuditWriter>();
         services.AddScoped<IAuditRepository, AuditRepository>();
 
-        var authSettings = new AuthSettings(configuration.GetValue<bool>("Auth:ExposeResetTokenInResponse"));
+        // Expansion: master data, workflows, integrations and background work.
+        services.AddSingleton<ITenantOverride, TenantOverride>();
+        services.AddScoped<ILocationRepository, LocationRepository>();
+        services.AddScoped<IDepartmentRepository, DepartmentRepository>();
+        services.AddScoped<IVendorRepository, VendorRepository>();
+        services.AddScoped<ICustomFieldRepository, CustomFieldRepository>();
+        services.AddScoped<IAssetFileRepository, AssetFileRepository>();
+        services.AddScoped<IAuditCampaignRepository, AuditCampaignRepository>();
+        services.AddScoped<IAuditCampaignItemRepository, AuditCampaignItemRepository>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
+        services.AddScoped<IAssetRequestRepository, AssetRequestRepository>();
+        services.AddScoped<IMaintenanceScheduleRepository, MaintenanceScheduleRepository>();
+        services.AddScoped<IApiKeyRepository, ApiKeyRepository>();
+        services.AddScoped<IWebhookRepository, WebhookRepository>();
+        services.AddScoped<IWebhookDeliveryRepository, WebhookDeliveryRepository>();
+        services.AddScoped<ISavedViewRepository, SavedViewRepository>();
+        services.AddScoped<IOutboxRepository, OutboxRepository>();
+        services.AddScoped<IAssetExpansionRepository, AssetExpansionRepository>();
+        services.AddScoped<IReportWriter, ReportWriter>();
+        services.AddScoped<ITotpService, TotpService>();
+        services.AddSingleton<IWebhookSigner, WebhookSigner>();
+        services.AddScoped<IOutboxWriter, OutboxWriter>();
+        services.AddHostedService<ExpansionWorker>();
+
+        var minioSettings = new MinioSettings();
+        configuration.GetSection(MinioSettings.SectionName).Bind(minioSettings);
+        minioSettings.SecretKey = SecretReader.Read(configuration, "Minio:SecretKey") ?? minioSettings.SecretKey;
+        services.AddSingleton<Microsoft.Extensions.Options.IOptions<MinioSettings>>(
+            Microsoft.Extensions.Options.Options.Create(minioSettings));
+        services.AddSingleton<IObjectStorage, MinioObjectStorage>();
+        services.AddSingleton<IFileScanner, ClamAvFileScanner>();
+
+        var authSettings = new AuthSettings(
+            configuration.GetValue<bool>("Auth:ExposeResetTokenInResponse"),
+            configuration.GetValue<bool>("Auth:EmailVerificationEnabled"));
         services.AddSingleton<IAuthSettings>(authSettings);
+
+        services.Configure<SsoSettings>(settings =>
+        {
+            configuration.GetSection(SsoSettings.SectionName).Bind(settings);
+            settings.ClientSecret = SecretReader.Read(configuration, "Sso:ClientSecret")
+                ?? settings.ClientSecret;
+        });
 
         var smtpHost = configuration["Email:Smtp:Host"];
         if (!string.IsNullOrWhiteSpace(smtpHost))
@@ -61,6 +103,8 @@ public static class DependencyInjection
             // The API validates tokens with the same SecretReader-resolved value,
             // so secret files work for both signing and validation in production.
             settings.Secret = SecretReader.Read(configuration, "Jwt:Secret") ?? settings.Secret;
+            settings.PreviousSecret = SecretReader.Read(configuration, "Jwt:PreviousSecret")
+                ?? settings.PreviousSecret;
         });
 
         return services;

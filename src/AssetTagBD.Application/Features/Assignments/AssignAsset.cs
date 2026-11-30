@@ -28,6 +28,7 @@ public sealed class AssignAssetCommandHandler : IRequestHandler<AssignAssetComma
     private readonly IAssetRepository _assets;
     private readonly IUserRepository _users;
     private readonly IAssignmentRepository _assignments;
+    private readonly IOutboxWriter _outbox;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
 
@@ -35,12 +36,14 @@ public sealed class AssignAssetCommandHandler : IRequestHandler<AssignAssetComma
         IAssetRepository assets,
         IUserRepository users,
         IAssignmentRepository assignments,
+        IOutboxWriter outbox,
         IUnitOfWork unitOfWork,
         ICurrentUserService currentUser)
     {
         _assets = assets;
         _users = users;
         _assignments = assignments;
+        _outbox = outbox;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
     }
@@ -56,6 +59,12 @@ public sealed class AssignAssetCommandHandler : IRequestHandler<AssignAssetComma
         if (asset is null)
         {
             return Result.Failure<AssignmentDto>(AppErrors.NotFound("Asset", request.AssetId));
+        }
+
+        if (asset.Status == AssetStatus.Disposed)
+        {
+            return Result.Failure<AssignmentDto>(
+                AppErrors.Conflict("A disposed asset cannot be assigned."));
         }
 
         if (asset.Status != AssetStatus.Available)
@@ -98,6 +107,10 @@ public sealed class AssignAssetCommandHandler : IRequestHandler<AssignAssetComma
         asset.Status = AssetStatus.Assigned;
 
         await _assignments.AddAsync(assignment, cancellationToken);
+        await _outbox.EnqueueAsync(
+            "webhook:AssetAssigned",
+            new { asset.Id, asset.AssetTag, ToUserId = assignee.Id },
+            cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success(AssignmentDto.FromEntity(assignment));

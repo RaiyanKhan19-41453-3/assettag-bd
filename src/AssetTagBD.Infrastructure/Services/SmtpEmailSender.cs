@@ -48,4 +48,38 @@ public sealed class SmtpEmailSender : IEmailSender
         await client.SendAsync(message, cancellationToken);
         await client.DisconnectAsync(true, cancellationToken);
     }
+
+    /// <summary>Generic transactional email used by verification and other flows.</summary>
+    public async Task SendAsync(
+        string to,
+        string subject,
+        string htmlBody,
+        CancellationToken ct = default)
+    {
+        var host = _configuration["Email:Smtp:Host"]
+            ?? throw new InvalidOperationException("Email:Smtp:Host is not configured.");
+        var port = int.TryParse(_configuration["Email:Smtp:Port"], out var parsed) ? parsed : 587;
+        var from = _configuration["Email:From"] ?? "noreply@assettagbd.local";
+        var fromName = _configuration["Email:FromName"] ?? "AssetTag BD";
+        var user = _configuration["Email:Smtp:User"];
+        var password = SecretReader.Read(_configuration, "Email:Smtp:Password");
+        var useSsl = _configuration.GetValue<bool>("Email:Smtp:UseSsl");
+
+        var message = new MimeMessage();
+        message.From.Add(new MailboxAddress(fromName, from));
+        message.To.Add(MailboxAddress.Parse(to));
+        message.Subject = subject;
+        message.Body = new TextPart("html") { Text = htmlBody };
+
+        using var client = new SmtpClient();
+        await client.ConnectAsync(host, port, useSsl, ct);
+
+        if (!string.IsNullOrWhiteSpace(user) && !string.IsNullOrWhiteSpace(password))
+        {
+            await client.AuthenticateAsync(user, password, ct);
+        }
+
+        await client.SendAsync(message, ct);
+        await client.DisconnectAsync(true, ct);
+    }
 }

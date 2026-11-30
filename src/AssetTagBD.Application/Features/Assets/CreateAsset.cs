@@ -15,7 +15,14 @@ public sealed record CreateAssetCommand(
     AssetCategory Category,
     string? SerialNumber,
     DateTime PurchaseDate,
-    DateTime? WarrantyExpiryDate) : IRequest<Result<AssetDto>>;
+    DateTime? WarrantyExpiryDate,
+    Dictionary<string, string>? CustomFieldValues = null,
+    decimal? PurchaseCost = null,
+    Guid? VendorId = null,
+    Guid? LocationId = null,
+    Guid? DepartmentId = null,
+    string? Barcode = null,
+    int? UsefulLifeMonths = null) : IRequest<Result<AssetDto>>;
 
 public sealed class CreateAssetCommandValidator : AbstractValidator<CreateAssetCommand>
 {
@@ -30,6 +37,12 @@ public sealed class CreateAssetCommandValidator : AbstractValidator<CreateAssetC
             .GreaterThan(x => x.PurchaseDate)
             .When(x => x.WarrantyExpiryDate.HasValue)
             .WithMessage("Warranty expiry date must be after the purchase date.");
+        RuleFor(x => x.CustomFieldValues).Must(values => values is null ||
+            values.Keys.All(key => !string.IsNullOrWhiteSpace(key) && key.Length <= 100))
+            .WithMessage("Custom field keys must be non-empty and at most 100 characters.");
+        RuleFor(x => x.PurchaseCost).GreaterThanOrEqualTo(0).When(x => x.PurchaseCost.HasValue);
+        RuleFor(x => x.Barcode).MaximumLength(100);
+        RuleFor(x => x.UsefulLifeMonths).InclusiveBetween(1, 1200).When(x => x.UsefulLifeMonths.HasValue);
     }
 }
 
@@ -38,6 +51,8 @@ public sealed class CreateAssetCommandHandler : IRequestHandler<CreateAssetComma
     private readonly IAssetRepository _assets;
     private readonly IQrCodeService _qrCodeService;
     private readonly IAssetTagGenerator _tagGenerator;
+    private readonly ICustomFieldRepository _customFields;
+    private readonly IOutboxWriter _outbox;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
 
@@ -45,12 +60,16 @@ public sealed class CreateAssetCommandHandler : IRequestHandler<CreateAssetComma
         IAssetRepository assets,
         IQrCodeService qrCodeService,
         IAssetTagGenerator tagGenerator,
+        ICustomFieldRepository customFields,
+        IOutboxWriter outbox,
         IUnitOfWork unitOfWork,
         ICurrentUserService currentUser)
     {
         _assets = assets;
         _qrCodeService = qrCodeService;
         _tagGenerator = tagGenerator;
+        _customFields = customFields;
+        _outbox = outbox;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
     }
@@ -80,14 +99,37 @@ public sealed class CreateAssetCommandHandler : IRequestHandler<CreateAssetComma
             PurchaseDate = request.PurchaseDate.AsUtc(),
             WarrantyExpiryDate = request.WarrantyExpiryDate.AsUtc(),
             Status = AssetStatus.Available,
+            PurchaseCost = request.PurchaseCost,
+            VendorId = request.VendorId,
+            LocationId = request.LocationId,
+            DepartmentId = request.DepartmentId,
+            Barcode = string.IsNullOrWhiteSpace(request.Barcode) ? null : request.Barcode.Trim(),
+            UsefulLifeMonths = request.UsefulLifeMonths,
             TenantId = _currentUser.TenantId.Value
         };
 
         await _assets.AddAsync(asset, cancellationToken);
+
+        var (builtCustomValues, customValueError) = await AssetCustomFieldWriter.ValidateAndBuildAsync(
+            _customFields, asset.Category, asset.Id, asset.TenantId,
+            request.CustomFieldValues, cancellationToken);
+        if (customValueError is not null)
+        {
+            return Result.Failure<AssetDto>(AppErrors.BadRequest(customValueError));
+        }
+        if (builtCustomValues.Count > 0)
+        {
+            await _customFields.ReplaceValuesAsync(asset.Id, builtCustomValues, cancellationToken);
+        }
+
+        await _outbox.EnqueueAsync("webhook:AssetCreated", new { asset.Id, asset.AssetTag }, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var qrCode = _qrCodeService.GenerateQrCodeBase64(asset.AssetTag);
+        var customValues = request.CustomFieldValues is null
+            ? null
+            : await AssetDto.ReadCustomValuesAsync(_customFields, asset.Id, cancellationToken);
 
-        return Result.Success(AssetDto.FromEntity(asset, qrCode));
+        return Result.Success(AssetDto.FromEntity(asset, qrCode, customValues));
     }
 }

@@ -42,8 +42,15 @@ public sealed class RefreshTokenService : IRefreshTokenService
     {
         var tokenHash = Hash(rawToken);
         var existing = await _tokens.GetByHashAsync(tokenHash, cancellationToken);
-        if (existing is null || !existing.IsActive)
+        if (existing is null)
         {
+            return null;
+        }
+        if (!existing.IsActive)
+        {
+            // Replay of an already-rotated token: contain the whole family.
+            await RevokeAllForUserAsync(existing.UserId, cancellationToken);
+            await InvalidateAccessTokensAsync(existing.UserId, cancellationToken);
             return null;
         }
 
@@ -69,13 +76,31 @@ public sealed class RefreshTokenService : IRefreshTokenService
 
         await _tokens.AddAsync(newEntity, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction.IsOwner) await transaction.CommitAsync(cancellationToken);
 
         return (user, newRawToken);
     }
 
     public async Task<bool> RevokeAsync(string rawToken, CancellationToken cancellationToken = default) =>
         await _tokens.TryRevokeAsync(Hash(rawToken), string.Empty, DateTime.UtcNow, cancellationToken);
+
+    public async Task RevokeSessionAsync(string rawToken, CancellationToken cancellationToken = default)
+    {
+        var token = await _tokens.GetByHashAsync(Hash(rawToken), cancellationToken);
+        if (token is null) return;
+        await RevokeAsync(rawToken, cancellationToken);
+        await RevokeAllForUserAsync(token.UserId, cancellationToken);
+        await InvalidateAccessTokensAsync(token.UserId, cancellationToken);
+    }
+
+    private async Task InvalidateAccessTokensAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var user = await _users.GetByIdForAuthAsync(userId, cancellationToken);
+        if (user is null) return;
+        user.TokenVersion++;
+        _users.Update(user);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+    }
 
     public async Task RevokeAllForUserAsync(Guid userId, CancellationToken cancellationToken = default)
     {

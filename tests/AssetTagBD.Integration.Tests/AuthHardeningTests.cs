@@ -40,8 +40,10 @@ public sealed class AuthHardeningTests : IntegrationTestBase
         Assert.True(replay.IsFailure);
         Assert.Equal("Unauthorized", replay.Error.Code);
 
+        // A detected replay must contain the whole token family: the attacker's
+        // successor token is revoked too.
         var secondRotation = await Send(new RefreshTokenCommand(rotated.Value.RefreshToken));
-        Assert.True(secondRotation.IsSuccess);
+        Assert.True(secondRotation.IsFailure);
     }
 
     [Fact]

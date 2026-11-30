@@ -8,8 +8,11 @@ public sealed record UserDto(
     string FullName,
     string Email,
     UserRole Role,
-    string? Department)
+    string? Department,
+    Guid? DepartmentId = null,
+    bool TwoFactorEnabled = false)
 {
     public static UserDto FromEntity(User user) =>
-        new(user.Id, user.FullName, user.Email, user.Role, user.Department);
+        new(user.Id, user.FullName, user.Email, user.Role, user.Department,
+            user.DepartmentId, user.TwoFactorEnabled);
 }

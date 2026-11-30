@@ -15,6 +15,10 @@ public abstract class ApiControllerBase : ControllerBase
     protected IActionResult ToActionResult<T>(Result<T> result) =>
         result.IsSuccess ? Ok(result.Value) : ToErrorResult(result.Error);
 
+    /// <summary>Exposes only the items of a paged query for clients expecting a bare array.</summary>
+    protected IActionResult ToArrayResult<T>(Result<PagedResult<T>> result) =>
+        result.IsSuccess ? Ok(result.Value!.Items) : ToErrorResult(result.Error);
+
     protected IActionResult ToErrorResult(Error error)
     {
         var traceId = HttpContext.TraceIdentifier;
@@ -26,6 +30,7 @@ public abstract class ApiControllerBase : ControllerBase
             "Conflict" => Conflict(body),
             "Unauthorized" => Unauthorized(body),
             "BadRequest" => BadRequest(body),
+            "NotImplemented" => StatusCode(StatusCodes.Status501NotImplemented, body),
             _ => StatusCode(StatusCodes.Status500InternalServerError, body)
         };
     }

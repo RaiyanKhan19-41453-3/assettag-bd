@@ -17,8 +17,13 @@ public static class SecretReader
             ?? configuration[$"{key}:File"]
             ?? Environment.GetEnvironmentVariable(envName);
 
-        if (!string.IsNullOrWhiteSpace(filePath) && File.Exists(filePath))
+        if (!string.IsNullOrWhiteSpace(filePath))
         {
+            if (!File.Exists(filePath))
+            {
+                throw new InvalidOperationException(
+                    $"Configured secret file for '{key}' does not exist: {filePath}");
+            }
             return File.ReadAllText(filePath).Trim();
         }
 
