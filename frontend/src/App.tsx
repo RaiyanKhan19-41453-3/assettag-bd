@@ -5,6 +5,7 @@ import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { LoadingSpinner } from './components/common/LoadingSpinner'
 import { AppLayout } from './components/layout/AppLayout'
 import { useAuth } from './context/AuthContext'
+import { AdminSettingsPage } from './pages/AdminSettingsPage'
 import { ApiKeysPage } from './pages/ApiKeysPage'
 import { AssetDetailPage } from './pages/AssetDetailPage'
 import { AssetRequestsPage } from './pages/AssetRequestsPage'
@@ -15,9 +16,11 @@ import { AssetsPage } from './pages/AssetsPage'
 import { CustomFieldsPage } from './pages/CustomFieldsPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { DepartmentsPage } from './pages/DepartmentsPage'
+import { DuplicatesPage } from './pages/DuplicatesPage'
 import { EscalationsPage } from './pages/EscalationsPage'
 import { HrisSyncPage } from './pages/HrisSyncPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
+import { KioskPage } from './pages/KioskPage'
 import { LabelsPage } from './pages/LabelsPage'
 import { LocationsPage } from './pages/LocationsPage'
 import { LoginPage } from './pages/LoginPage'
@@ -27,6 +30,7 @@ import { MyAssetsPage } from './pages/MyAssetsPage'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PrivacyPage } from './pages/PrivacyPage'
+import { PrivacySettingsPage } from './pages/PrivacySettingsPage'
 import { ReportsPage } from './pages/ReportsPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { SavedViewsPage } from './pages/SavedViewsPage'
@@ -108,6 +112,8 @@ export default function App() {
                 </Suspense>
               }
             />
+            <Route path="/kiosk" element={<KioskPage />} />
+            <Route path="/duplicates" element={<DuplicatesPage />} />
             <Route path="/audit" element={<AuditPage />} />
             <Route path="/audit-campaigns" element={<AuditCampaignsPage />} />
             <Route path="/audit-campaigns/:id" element={<AuditCampaignDetailPage />} />
@@ -127,6 +133,8 @@ export default function App() {
             <Route path="/api-keys" element={<ApiKeysPage />} />
             <Route path="/webhooks" element={<WebhooksPage />} />
             <Route path="/hris-sync" element={<HrisSyncPage />} />
+            <Route path="/privacy-settings" element={<PrivacySettingsPage />} />
+            <Route path="/admin-settings" element={<AdminSettingsPage />} />
           </Route>
 
           <Route path="*" element={<NotFoundPage />} />

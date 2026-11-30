@@ -81,12 +81,42 @@
 .asset-label .label-name { font-size: 12px; font-weight: 600; color: #0f172a; }
 .asset-label .label-category { font-size: 11px; color: #64748b; }
 
+.label-brand-header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+}
+
+.label-brand-logo { width: 28px; height: 28px; object-fit: contain; }
+
 /* A4 label sheet: 3 columns x ~8 rows. Hide the app chrome while printing. */
 @media print {
   @page { size: A4; margin: 10mm; }
 
   body * { visibility: hidden !important; }
-  #print-area, #print-area * { visibility: visible !important; }
+  #print-area, #print-area *, #kiosk-receipt, #kiosk-receipt * { visibility: visible !important; }
+
+  [role='dialog'] {
+    position: static !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+  }
+
+  #kiosk-receipt {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    border: none;
+  }
+
+  .label-brand-header { font-size: 13pt; margin-bottom: 2mm; }
+  .label-brand-logo { width: 10mm; height: 10mm; }
 
   #print-area {
     position: absolute;

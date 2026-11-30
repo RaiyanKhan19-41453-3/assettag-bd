@@ -2,6 +2,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Printer } from 'lucide-react'
 import { LoadingSpinner } from '../components/common/LoadingSpinner'
 import { QRCodeImage } from '../components/common/QRCodeImage'
+import { useTenantBranding } from '../hooks/useAdminSettings'
 import { readStoredLabelTags, useAssetsByTags } from '../hooks/useAssetsByTags'
 
 export function LabelsPage() {
@@ -15,6 +16,7 @@ export function LabelsPage() {
   const tags = queryTag ? [queryTag] : stored
 
   const { data: assets, isLoading, isError, refetch } = useAssetsByTags(tags)
+  const { data: branding } = useTenantBranding()
 
   return (
     <div className="space-y-5">
@@ -58,14 +60,28 @@ export function LabelsPage() {
 
       {assets && assets.length > 0 && (
         <div id="print-area" className="label-sheet">
+          {branding?.companyName && (
+            <div className="label-brand-header" style={{ color: branding.primaryColor || undefined }}>
+              {branding.logoDataUrl && (
+                <img src={branding.logoDataUrl} alt="" className="label-brand-logo" />
+              )}
+              <span>{branding.companyName}</span>
+            </div>
+          )}
           {assets.map((asset) => (
-            <div key={asset.id} className="asset-label">
+            <div
+              key={asset.id}
+              className="asset-label"
+              style={branding?.primaryColor ? { borderColor: branding.primaryColor } : undefined}
+            >
               {asset.qrCodeBase64 && (
                 <QRCodeImage base64={asset.qrCodeBase64} tag={asset.assetTag} className="label-qr" />
               )}
-              <p className="label-tag">{asset.assetTag}</p>
-              <p className="label-name">{asset.name}</p>
-              <p className="label-category">{asset.category}</p>
+              <div className="min-w-0">
+                <p className="label-tag">{asset.assetTag}</p>
+                <p className="label-name">{asset.name}</p>
+                <p className="label-category">{asset.category}</p>
+              </div>
             </div>
           ))}
         </div>

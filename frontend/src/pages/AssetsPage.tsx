@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Download, FileSpreadsheet, Plus, Printer, Search, SlidersHorizontal } from 'lucide-react'
+import { Copy, Download, FileSpreadsheet, Layers3, Plus, Printer, Search, SlidersHorizontal, Trash2, UserPlus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AssetFormModal } from '../components/assets/AssetFormModal'
 import { AssignAssetModal } from '../components/assets/AssignAssetModal'
@@ -22,11 +22,13 @@ import {
   useImportAssets
 } from '../hooks/useAssets'
 import { useAssignAsset } from '../hooks/useAssignments'
+import { useBulkAssignAssets, useBulkDeleteAssets, useBulkUpdateAssets } from '../hooks/useBulkAssets'
 import { useDebounce } from '../hooks/useDebounce'
 import { storeLabelTags } from '../hooks/useAssetsByTags'
 import { useDepartments } from '../hooks/useDepartments'
 import { useLocations } from '../hooks/useLocations'
 import { useDownloadReport } from '../hooks/useReports'
+import { useUsers } from '../hooks/useUsers'
 import { useVendors } from '../hooks/useVendors'
 import type {
   Asset,
@@ -58,6 +60,13 @@ export function AssetsPage() {
   const [sortBy, setSortBy] = useState('created')
   const [descending, setDescending] = useState(true)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [bulkMode, setBulkMode] = useState<'update' | 'assign' | 'delete' | null>(null)
+  const [bulkStatus, setBulkStatus] = useState<AssetStatus | ''>('')
+  const [bulkLocationId, setBulkLocationId] = useState('')
+  const [bulkDepartmentId, setBulkDepartmentId] = useState('')
+  const [bulkVendorId, setBulkVendorId] = useState('')
+  const [bulkUserId, setBulkUserId] = useState('')
+  const [bulkDueDate, setBulkDueDate] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const debouncedSearch = useDebounce(search, 300)
@@ -87,12 +96,16 @@ export function AssetsPage() {
   const { data: locations } = useLocations()
   const { data: departments } = useDepartments()
   const { data: vendors } = useVendors()
+  const { data: users } = useUsers(undefined, true)
 
   const createMutation = useCreateAsset()
   const assignMutation = useAssignAsset()
   const deleteMutation = useDeleteAsset()
   const importMutation = useImportAssets()
   const exportReport = useDownloadReport()
+  const bulkUpdate = useBulkUpdateAssets()
+  const bulkAssign = useBulkAssignAssets()
+  const bulkDelete = useBulkDeleteAssets()
 
   // Deleting the last row on the final page would otherwise leave an empty page.
   useEffect(() => {
@@ -137,6 +150,59 @@ export function AssetsPage() {
     if (!deleteTarget) return
     await deleteMutation.mutateAsync(deleteTarget.id).catch(() => undefined)
     setDeleteTarget(null)
+  }
+
+  const openBulk = (mode: 'update' | 'assign' | 'delete') => {
+    setBulkStatus('')
+    setBulkLocationId('')
+    setBulkDepartmentId('')
+    setBulkVendorId('')
+    setBulkUserId('')
+    setBulkDueDate('')
+    setBulkMode(mode)
+  }
+
+  const selectedAssetIds = () => [...selectedIds]
+
+  const handleBulkUpdate = async () => {
+    try {
+      await bulkUpdate.mutateAsync({
+        ids: selectedAssetIds(),
+        status: bulkStatus || undefined,
+        locationId: bulkLocationId || undefined,
+        departmentId: bulkDepartmentId || undefined,
+        vendorId: bulkVendorId || undefined
+      })
+      setBulkMode(null)
+      setSelectedIds(new Set())
+    } catch {
+      // The mutation hook surfaces API errors as a toast.
+    }
+  }
+
+  const handleBulkAssign = async () => {
+    if (!bulkUserId) return
+    try {
+      await bulkAssign.mutateAsync({
+        ids: selectedAssetIds(),
+        assignedToUserId: bulkUserId,
+        dueDate: bulkDueDate ? new Date(`${bulkDueDate}T00:00:00`).toISOString() : null
+      })
+      setBulkMode(null)
+      setSelectedIds(new Set())
+    } catch {
+      // The mutation hook surfaces API errors as a toast.
+    }
+  }
+
+  const handleBulkDelete = async () => {
+    try {
+      await bulkDelete.mutateAsync(selectedAssetIds())
+      setBulkMode(null)
+      setSelectedIds(new Set())
+    } catch {
+      // The mutation hook surfaces API errors as a toast.
+    }
   }
 
   const hasFilters = Boolean(search || category || status || locationId || departmentId || vendorId || minCost || maxCost)
@@ -187,6 +253,9 @@ export function AssetsPage() {
         </div>
         {canManage && (
           <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary" onClick={() => navigate('/duplicates')} title={t('pages.duplicates.title')}>
+              <Copy className="h-4 w-4" /> {t('duplicates.link')}
+            </button>
             <button type="button" className="btn-secondary" onClick={() => fileInputRef.current?.click()}>
               <FileSpreadsheet className="h-4 w-4" /> {t('common.import')} Excel
             </button>
@@ -313,6 +382,21 @@ export function AssetsPage() {
                     <button type="button" className="font-semibold text-brand-600 dark:text-brand-300 hover:underline" onClick={printSelectedLabels}>
                       <Printer className="mr-1 inline h-3.5 w-3.5" /> {t('common.print')}
                     </button>
+                    {canManage && (
+                      <>
+                        <button type="button" className="font-semibold text-brand-600 dark:text-brand-300 hover:underline" onClick={() => openBulk('update')}>
+                          <Layers3 className="mr-1 inline h-3.5 w-3.5" /> {t('bulk.update')}
+                        </button>
+                        <button type="button" className="font-semibold text-brand-600 dark:text-brand-300 hover:underline" onClick={() => openBulk('assign')}>
+                          <UserPlus className="mr-1 inline h-3.5 w-3.5" /> {t('bulk.assign')}
+                        </button>
+                      </>
+                    )}
+                    {canDelete && (
+                      <button type="button" className="font-semibold text-red-600 hover:underline dark:text-red-300" onClick={() => openBulk('delete')}>
+                        <Trash2 className="mr-1 inline h-3.5 w-3.5" /> {t('bulk.delete')}
+                      </button>
+                    )}
                   </>
                 )}
                 {hasFilters && <button type="button" className="font-medium text-brand-600 dark:text-brand-300 hover:underline" onClick={clearFilters}>Clear filters</button>}
@@ -435,6 +519,95 @@ export function AssetsPage() {
           </div>
         )}
       </Modal>
+
+      <Modal
+        open={bulkMode === 'update' || bulkMode === 'assign'}
+        onClose={() => setBulkMode(null)}
+        title={bulkMode === 'assign' ? t('bulk.assignTitle') : t('bulk.updateTitle')}
+        description={`${selectedIds.size} ${t('bulk.selected')}`}
+      >
+        {bulkMode === 'update' ? (
+          <div className="space-y-4">
+            <div>
+              <label className="label-field" htmlFor="bulk-status">{t('common.status')}</label>
+              <select
+                id="bulk-status"
+                className="input-field"
+                value={bulkStatus}
+                onChange={(event) => setBulkStatus(event.target.value as AssetStatus | '')}
+              >
+                <option value="">{t('bulk.keepStatus')}</option>
+                {ASSET_STATUSES.map((item) => <option key={item} value={item}>{t(statusKey(item))}</option>)}
+              </select>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="label-field" htmlFor="bulk-location">{t('asset.location')}</label>
+                <select id="bulk-location" className="input-field" value={bulkLocationId} onChange={(event) => setBulkLocationId(event.target.value)}>
+                  <option value="">{t('bulk.keepValue')}</option>
+                  {(locations ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="label-field" htmlFor="bulk-department">{t('asset.department')}</label>
+                <select id="bulk-department" className="input-field" value={bulkDepartmentId} onChange={(event) => setBulkDepartmentId(event.target.value)}>
+                  <option value="">{t('bulk.keepValue')}</option>
+                  {(departments ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="label-field" htmlFor="bulk-vendor">{t('asset.vendor')}</label>
+              <select id="bulk-vendor" className="input-field" value={bulkVendorId} onChange={(event) => setBulkVendorId(event.target.value)}>
+                <option value="">{t('bulk.keepValue')}</option>
+                {(vendors ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div>
+              <label className="label-field" htmlFor="bulk-user">{t('bulk.assignTo')} *</label>
+              <select id="bulk-user" className="input-field" value={bulkUserId} onChange={(event) => setBulkUserId(event.target.value)} required>
+                <option value="">{t('bulk.selectUser')}</option>
+                {(users ?? []).filter((user) => user.isActive !== false && user.role === 'Employee').map((user) => (
+                  <option key={user.id} value={user.id}>{user.fullName} · {user.email}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label-field" htmlFor="bulk-due">{t('bulk.dueDate')} <span className="font-normal text-slate-400">({t('common.optional')})</span></label>
+              <input id="bulk-due" type="date" className="input-field" value={bulkDueDate} onChange={(event) => setBulkDueDate(event.target.value)} />
+            </div>
+          </div>
+        )}
+        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <button type="button" className="btn-secondary" onClick={() => setBulkMode(null)} disabled={bulkUpdate.isPending || bulkAssign.isPending}>
+            {t('common.cancel')}
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={bulkUpdate.isPending || bulkAssign.isPending ||
+              (bulkMode === 'update'
+                ? !bulkStatus && !bulkLocationId && !bulkDepartmentId && !bulkVendorId
+                : !bulkUserId)}
+            onClick={() => void (bulkMode === 'update' ? handleBulkUpdate() : handleBulkAssign())}
+          >
+            {bulkUpdate.isPending || bulkAssign.isPending ? t('common.loading') : t('common.save')}
+          </button>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={bulkMode === 'delete'}
+        title={t('bulk.deleteTitle')}
+        message={t('bulk.deleteConfirm', { count: selectedIds.size })}
+        confirmLabel={t('bulk.delete')}
+        loading={bulkDelete.isPending}
+        onConfirm={() => void handleBulkDelete()}
+        onClose={() => setBulkMode(null)}
+      />
     </div>
   )
 }

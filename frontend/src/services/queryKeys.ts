@@ -13,7 +13,8 @@ export const queryKeys = {
     detail: (id: string) => ['assets', 'detail', id] as const,
     byTag: (tag: string) => ['assets', 'tag', tag] as const,
     byTags: (tags: string[]) => ['assets', 'byTags', [...tags].sort()] as const,
-    files: (id: string) => ['assets', 'files', id] as const
+    files: (id: string) => ['assets', 'files', id] as const,
+    duplicates: ['assets', 'duplicates'] as const
   },
   assignments: {
     all: ['assignments'] as const,
@@ -119,5 +120,18 @@ export const queryKeys = {
   repairs: {
     all: ['repair-records'] as const,
     byAsset: (assetId: string) => ['repair-records', 'asset', assetId] as const
+  },
+  kiosk: {
+    all: ['kiosk'] as const,
+    transactions: ['kiosk', 'transactions'] as const
+  },
+  privacy: {
+    all: ['privacy'] as const,
+    retentionPolicies: ['privacy', 'retention-policies'] as const
+  },
+  adminSettings: {
+    all: ['admin-settings'] as const,
+    plan: ['admin-settings', 'plan'] as const,
+    branding: ['admin-settings', 'branding'] as const
   }
 }

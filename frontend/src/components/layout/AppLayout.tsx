@@ -9,6 +9,8 @@ import {
   CalendarDays,
   ClipboardCheck,
   ClipboardList,
+  Copy,
+  Database,
   FileBarChart,
   History,
   KeyRound,
@@ -21,8 +23,10 @@ import {
   Moon,
   QrCode,
   ScanLine,
+  Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Store,
   Sun,
   Truck,
   Users,
@@ -50,6 +54,8 @@ const navItems: NavItem[] = [
   { to: '/assets', labelKey: 'nav.assets', icon: Boxes },
   { to: '/my-assets', labelKey: 'nav.myAssets', icon: Laptop },
   { to: '/scan', labelKey: 'nav.scan', icon: QrCode, roles: ['ITManager', 'SuperAdmin'] },
+  { to: '/kiosk', labelKey: 'nav.kiosk', icon: Store, roles: ['ITManager', 'SuperAdmin'] },
+  { to: '/duplicates', labelKey: 'nav.duplicates', icon: Copy, roles: ['ITManager', 'SuperAdmin'] },
   { to: '/audit', labelKey: 'nav.activityLog', icon: History, roles: ['SuperAdmin', 'ITManager'] },
   { to: '/audit-campaigns', labelKey: 'nav.campaigns', icon: ClipboardCheck, roles: ['SuperAdmin', 'ITManager'] },
   { to: '/asset-requests', labelKey: 'nav.requests', icon: ClipboardList },
@@ -68,7 +74,9 @@ const navItems: NavItem[] = [
   { to: '/webhooks', labelKey: 'nav.webhooks', icon: Webhook, roles: ['SuperAdmin'] },
   { to: '/escalations', labelKey: 'nav.escalations', icon: CalendarClock, roles: ['ITManager', 'SuperAdmin'] },
   { to: '/hris-sync', labelKey: 'nav.hrisSync', icon: Users, roles: ['SuperAdmin'] },
-  { to: '/security', labelKey: 'nav.security', icon: ShieldCheck, roles: ['SuperAdmin'] }
+  { to: '/security', labelKey: 'nav.security', icon: ShieldCheck, roles: ['SuperAdmin'] },
+  { to: '/privacy-settings', labelKey: 'nav.privacySettings', icon: Database, roles: ['SuperAdmin'] },
+  { to: '/admin-settings', labelKey: 'nav.adminSettings', icon: Settings, roles: ['SuperAdmin'] }
 ]
 
 export function AppLayout() {

@@ -678,3 +678,105 @@ export interface CreateRepairRecordRequest {
 }
 
 export type UpdateRepairRecordRequest = Partial<CreateRepairRecordRequest>
+
+/** Supervised kiosk checkout (manager-operated, with optional photo proof). */
+export interface KioskCheckoutRequest {
+  assetTag: string
+  userId: string
+  photoDataUrl?: string | null
+  notes?: string | null
+}
+
+export interface KioskCheckoutResult {
+  transactionId: string
+  assetTag: string
+  assetName: string
+  userName: string
+  checkedOutAt: string
+  printableHtml: string
+}
+
+export interface KioskTransaction {
+  id: string
+  assetId?: string | null
+  assetTag: string
+  assetName?: string | null
+  userId?: string | null
+  userName: string
+  photoDataUrl?: string | null
+  notes?: string | null
+  checkedOutAt: string
+  returnedAt?: string | null
+}
+
+/** Bulk asset operations and duplicate detection. */
+export interface BulkAssetRequest {
+  ids: string[]
+}
+
+export interface BulkUpdateRequest extends BulkAssetRequest {
+  status?: AssetStatus
+  locationId?: string | null
+  departmentId?: string | null
+  vendorId?: string | null
+}
+
+export interface BulkAssignRequest extends BulkAssetRequest {
+  assignedToUserId: string
+  dueDate?: string | null
+}
+
+export interface BulkOperationResult {
+  succeeded: number
+  failed: number
+  errors: string[]
+}
+
+export interface DuplicateGroup {
+  key: string
+  value: string
+  count: number
+  assetIds: string[]
+}
+
+/** Privacy controls (SuperAdmin). */
+export interface PrivacyExportData {
+  [key: string]: unknown
+}
+
+export interface AnonymizeUserRequest {
+  userId: string
+}
+
+export interface RetentionPolicy {
+  id: string
+  entityType: string
+  retentionDays: number
+  isActive: boolean
+}
+
+export interface CreateRetentionPolicyRequest {
+  entityType: string
+  retentionDays: number
+  isActive?: boolean
+}
+
+export type UpdateRetentionPolicyRequest = Partial<CreateRetentionPolicyRequest>
+
+/** Commercial plan limits and tenant branding (SuperAdmin). */
+export interface TenantPlan {
+  id?: string
+  planName: string
+  maxUsers: number
+  maxAssets: number
+  monthlyPriceBdt: number
+  isActive: boolean
+}
+
+export interface TenantBranding {
+  id?: string
+  companyName: string
+  logoDataUrl?: string | null
+  primaryColor: string
+  emailFooterHtml?: string | null
+}

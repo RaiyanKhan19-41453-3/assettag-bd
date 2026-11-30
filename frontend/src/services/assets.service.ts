@@ -3,8 +3,12 @@ import type {
   Asset,
   AssetFile,
   AssetFilters,
+  BulkAssignRequest,
+  BulkOperationResult,
+  BulkUpdateRequest,
   CreateAssetRequest,
   DisposeAssetRequest,
+  DuplicateGroup,
   ImportAssetsResult,
   PagedResult,
   TransferAssetRequest,
@@ -80,5 +84,17 @@ export const assetsService = {
 
   removeFile: async (assetId: string, fileId: string): Promise<void> => {
     await api.delete(`/assets/${assetId}/files/${fileId}`)
-  }
+  },
+
+  bulkUpdate: async (data: BulkUpdateRequest): Promise<BulkOperationResult> =>
+    (await api.post<BulkOperationResult>('/assets/bulk/update', data)).data,
+
+  bulkAssign: async (data: BulkAssignRequest): Promise<BulkOperationResult> =>
+    (await api.post<BulkOperationResult>('/assets/bulk/assign', data)).data,
+
+  bulkDelete: async (ids: string[]): Promise<BulkOperationResult> =>
+    (await api.post<BulkOperationResult>('/assets/bulk/delete', { ids })).data,
+
+  duplicates: async (): Promise<DuplicateGroup[]> =>
+    (await api.get<DuplicateGroup[]>('/assets/duplicates')).data
 }
