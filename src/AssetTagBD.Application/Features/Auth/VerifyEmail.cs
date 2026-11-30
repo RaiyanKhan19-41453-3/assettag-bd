@@ -11,8 +11,8 @@ namespace AssetTagBD.Application.Features.Auth;
 /// <summary>
 /// Lightweight, schema-free email verification. Tokens live in the existing
 /// PasswordResetToken table with a distinct "verify_" prefix; a successful
-/// confirmation is recorded as an audit entry with Action "VerifyEmail" because
-/// the User entity intentionally has no EmailVerified column in this iteration.
+/// confirmation sets <c>User.EmailVerified</c> and is recorded as an audit entry
+/// with Action "VerifyEmail".
 /// Disabled unless Auth:EmailVerificationEnabled=true.
 /// </summary>
 public sealed record SendVerifyEmailCommand(string Email) : IRequest<Result<bool>>;
@@ -204,6 +204,10 @@ public sealed class VerifyEmailCommandHandler : IRequestHandler<VerifyEmailComma
             return Result.Failure<bool>(
                 AppErrors.BadRequest("This verification token is invalid or has expired."));
         }
+
+        // The token is single-use, so this is proof of ownership of the address.
+        user.EmailVerified = true;
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         await _audit.RecordAsync(new AuditRecord(
             Action: "VerifyEmail", EntityType: "Email", EntityId: user.Id,

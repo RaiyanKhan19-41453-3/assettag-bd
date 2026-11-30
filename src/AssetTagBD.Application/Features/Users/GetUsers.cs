@@ -11,12 +11,14 @@ namespace AssetTagBD.Application.Features.Users;
 public sealed record GetUsersQuery(
     UserRole? Role,
     int PageNumber = 1,
-    int PageSize = 100) : IRequest<Result<IReadOnlyList<UserDto>>>;
+    int PageSize = 100,
+    bool IncludeInactive = false) : IRequest<Result<IReadOnlyList<UserDto>>>;
 
 public sealed record GetUsersPagedQuery(
     UserRole? Role,
     int PageNumber = 1,
-    int PageSize = 20) : IRequest<Result<PagedResult<UserDto>>>;
+    int PageSize = 20,
+    bool IncludeInactive = false) : IRequest<Result<PagedResult<UserDto>>>;
 
 public sealed class GetUsersQueryValidator : AbstractValidator<GetUsersQuery>
 {
@@ -45,7 +47,7 @@ public sealed class GetUsersQueryHandler : IRequestHandler<GetUsersQuery, Result
     public async Task<Result<IReadOnlyList<UserDto>>> Handle(
         GetUsersQuery request, CancellationToken cancellationToken)
     {
-        var dtos = await BuildDtosAsync(request.Role, cancellationToken);
+        var dtos = await BuildDtosAsync(request.Role, request.IncludeInactive, cancellationToken);
         return Result.Success<IReadOnlyList<UserDto>>(dtos
             .Skip((request.PageNumber - 1) * request.PageSize)
             .Take(request.PageSize)
@@ -53,11 +55,11 @@ public sealed class GetUsersQueryHandler : IRequestHandler<GetUsersQuery, Result
     }
 
     internal async Task<List<UserDto>> BuildDtosAsync(
-        UserRole? role, CancellationToken cancellationToken)
+        UserRole? role, bool includeInactive, CancellationToken cancellationToken)
     {
         var users = await _users.GetAllAsync(cancellationToken);
         return users
-            .Where(u => !role.HasValue || u.Role == role.Value)
+            .Where(u => (includeInactive || u.IsActive) && (!role.HasValue || u.Role == role.Value))
             .OrderBy(u => u.FullName)
             .Select(UserDto.FromEntity)
             .ToList();
@@ -76,7 +78,8 @@ public sealed class GetUsersPagedQueryHandler
     {
         var all = await _users.GetAllAsync(cancellationToken);
         var dtos = all
-            .Where(u => !request.Role.HasValue || u.Role == request.Role.Value)
+            .Where(u => (request.IncludeInactive || u.IsActive) &&
+                        (!request.Role.HasValue || u.Role == request.Role.Value))
             .OrderBy(u => u.FullName)
             .Select(UserDto.FromEntity)
             .ToList();

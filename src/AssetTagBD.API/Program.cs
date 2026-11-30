@@ -200,6 +200,14 @@ var authentication = builder.Services.AddAuthentication(JwtBearerDefaults.Authen
                     return;
                 }
 
+                // Deactivation revokes every live session immediately, including
+                // tokens that still carry a matching token_version claim.
+                if (!user.IsActive)
+                {
+                    context.Fail("Account is deactivated");
+                    return;
+                }
+
                 // A token is only as fresh as the claims it carries. Reject a
                 // valid signature if the user's tenant or role changed since issuance;
                 // otherwise demotion/tenant moves take up to 8 hours to take effect.

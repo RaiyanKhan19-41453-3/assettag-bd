@@ -197,6 +197,17 @@ public sealed class OutboxRepository : Repository<OutboxMessage>, IOutboxReposit
             .OrderBy(x => x.OccurredAt).Take(take).ToListAsync(ct);
 }
 
+public sealed class ScheduledReportRepository : Repository<ScheduledReport>, IScheduledReportRepository
+{
+    public ScheduledReportRepository(AppDbContext context) : base(context) { }
+
+    public async Task<IReadOnlyList<ScheduledReport>> GetDueAsync(DateTime asOf, CancellationToken ct) =>
+        await Set.AsNoTracking()
+            .Where(x => x.IsActive && x.NextRunAt <= asOf)
+            .OrderBy(x => x.NextRunAt).ThenBy(x => x.Id)
+            .ToListAsync(ct);
+}
+
 public sealed class AssetExpansionRepository : Repository<Asset>, IAssetExpansionRepository
 {
     public AssetExpansionRepository(AppDbContext context) : base(context) { }

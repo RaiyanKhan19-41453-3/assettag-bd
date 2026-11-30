@@ -4,10 +4,14 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using AssetTagBD.Application.Common.Interfaces;
+using AssetTagBD.Application.Common.Models;
+using AssetTagBD.Application.Features.AuditCampaigns;
 using AssetTagBD.Application.Features.Integrations;
+using AssetTagBD.Application.Features.Reports;
 using AssetTagBD.Domain.Entities;
 using AssetTagBD.Domain.Enums;
 using AssetTagBD.Infrastructure.Persistence;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -78,8 +82,27 @@ public sealed class ExpansionWorker : BackgroundService
                 }
                 finally
                 {
-                    // A failed reminder/ticket sweep must never suppress webhook delivery.
-                    await DeliverOutboxAsync(scope.ServiceProvider, db, cancellationToken);
+                    // A failed reminder/ticket sweep must never suppress scheduled
+                    // reports or webhook delivery.
+                    try
+                    {
+                        await DeliverScheduledReportsAsync(scope.ServiceProvider, tenantId, cancellationToken);
+                    }
+                    catch (Exception exception)
+                    {
+                        _logger.LogError(exception,
+                            "Scheduled report sweep failed for tenant {TenantId}.", tenantId);
+                    }
+
+                    try
+                    {
+                        await DeliverOutboxAsync(scope.ServiceProvider, db, cancellationToken);
+                    }
+                    catch (Exception exception)
+                    {
+                        _logger.LogError(exception,
+                            "Outbox delivery failed for tenant {TenantId}.", tenantId);
+                    }
                 }
             }
             catch (Exception exception)
@@ -211,6 +234,141 @@ public sealed class ExpansionWorker : BackgroundService
                 }
             }
         }
+    }
+
+    private async Task DeliverScheduledReportsAsync(
+        IServiceProvider services, Guid tenantId, CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        var due = await services.GetRequiredService<IScheduledReportRepository>()
+            .GetDueAsync(now, cancellationToken);
+
+        foreach (var report in due)
+        {
+            try
+            {
+                // One isolated scope per report: a failure here cannot leave a
+                // broken DbContext behind for the next report or the outbox.
+                using var scope = _scopeFactory.CreateScope();
+                await DeliverScheduledReportAsync(
+                    scope.ServiceProvider, report, now, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(exception,
+                    "Scheduled report {Id} failed for tenant {TenantId}.", report.Id, tenantId);
+                await RecordScheduledReportFailureAsync(report, now, exception, cancellationToken);
+            }
+        }
+    }
+
+    private async Task DeliverScheduledReportAsync(
+        IServiceProvider services, ScheduledReport report, DateTime now,
+        CancellationToken cancellationToken)
+    {
+        var db = services.GetRequiredService<AppDbContext>();
+        var interval = Math.Max(1, report.IntervalDays);
+
+        // Conditional claim: two replicas sweeping the same tenant cannot both
+        // email the same report. The next run starts from this delivery, so an
+        // overdue report does not fire again on every sweep.
+        var claimed = await db.ScheduledReports
+            .Where(x => x.Id == report.Id && x.IsActive && x.NextRunAt <= now)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(x => x.NextRunAt, now.AddDays(interval)),
+                cancellationToken);
+        if (claimed == 0) return;
+
+        var type = report.ReportType.Trim().ToLowerInvariant();
+        var format = report.Format.Trim().ToLowerInvariant() == "csv" ? "csv" : "xlsx";
+        var mediator = services.GetRequiredService<IMediator>();
+
+        Result<ReportTable> tableResult = type switch
+        {
+            "assets" => await mediator.Send(new GetAssetsReportQuery(), cancellationToken),
+            "audit" => await mediator.Send(new GetAuditReportQuery(), cancellationToken),
+            "campaign" when report.CampaignId.HasValue =>
+                await mediator.Send(new GetAuditCampaignReportQuery(report.CampaignId.Value), cancellationToken),
+            _ => Result.Failure<ReportTable>(
+                AppErrors.BadRequest($"Unsupported report type '{report.ReportType}'."))
+        };
+
+        string? error = tableResult.IsFailure ? tableResult.Error.Message : null;
+
+        if (tableResult.IsSuccess)
+        {
+            var writer = services.GetRequiredService<IReportWriter>();
+            var bytes = format == "csv"
+                ? writer.ToCsv(tableResult.Value!)
+                : writer.ToXlsx(tableResult.Value!);
+            var sender = services.GetRequiredService<IEmailSender>();
+            var subject = $"Scheduled report: {report.Name}";
+            var body = $"<p>Attached is the scheduled {type} report <strong>{report.Name}</strong>.</p>";
+            var fileName = $"{SanitizeFileName(report.Name)}-{now:yyyyMMdd}.{format}";
+
+            foreach (var recipient in report.RecipientsCsv.Split(',',
+                         StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                try
+                {
+                    await sender.SendWithAttachmentAsync(
+                        recipient, subject, body, bytes, fileName, cancellationToken);
+                }
+                catch (Exception exception)
+                {
+                    error = AppendError(error, $"{recipient}: {exception.Message}");
+                }
+            }
+        }
+
+        await db.ScheduledReports
+            .Where(x => x.Id == report.Id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.LastRunAt, now)
+                .SetProperty(x => x.LastError, error),
+                cancellationToken);
+    }
+
+    private async Task RecordScheduledReportFailureAsync(
+        ScheduledReport report, DateTime now, Exception exception,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.ScheduledReports
+                .FirstOrDefaultAsync(x => x.Id == report.Id, cancellationToken);
+            if (entity is null) return;
+
+            entity.LastError = Truncate(exception.Message, 2000);
+            if (entity.NextRunAt <= now)
+            {
+                entity.NextRunAt = now.AddDays(Math.Max(1, entity.IntervalDays));
+            }
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception recordException)
+        {
+            _logger.LogWarning(recordException,
+                "Could not record the failure for scheduled report {Id}.", report.Id);
+        }
+    }
+
+    private static string AppendError(string? existing, string addition)
+    {
+        var combined = string.IsNullOrEmpty(existing) ? addition : $"{existing}; {addition}";
+        return Truncate(combined, 2000);
+    }
+
+    private static string Truncate(string value, int maxLength) =>
+        value.Length <= maxLength ? value : value[..maxLength];
+
+    private static string SanitizeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray());
+        return cleaned.Length <= 100 ? cleaned : cleaned[..100];
     }
 
     /// <summary>Resolve once and pin the socket to that IP so a zero-TTL DNS

@@ -175,3 +175,10 @@ public interface IOutboxWriter
 {
     Task EnqueueAsync(string eventType, object payload, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Recurring reports processed by the background sweep.</summary>
+public interface IScheduledReportRepository : IRepository<ScheduledReport>
+{
+    Task<IReadOnlyList<ScheduledReport>> GetDueAsync(
+        DateTime asOf, CancellationToken cancellationToken = default);
+}

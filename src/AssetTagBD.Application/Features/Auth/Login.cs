@@ -45,7 +45,7 @@ public sealed class LoginCommandHandler : IRequestHandler<LoginCommand, Result<A
     {
         var user = await _users.GetByEmailForAuthAsync(request.Email.Trim().ToLowerInvariant(), cancellationToken);
 
-        if (user is null || user.Tenant is null || !user.Tenant.IsActive ||
+        if (user is null || user.Tenant is null || !user.Tenant.IsActive || !user.IsActive ||
             !_passwordHasher.Verify(request.Password, user.PasswordHash))
         {
             return Result.Failure<AuthResponseDto>(

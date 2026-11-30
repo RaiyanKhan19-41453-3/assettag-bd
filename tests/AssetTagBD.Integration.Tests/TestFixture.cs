@@ -80,7 +80,8 @@ internal static class TestServiceRegistration
         services.AddScoped<IAuditWriter, Infrastructure.Services.AuditWriter>();
         services.AddScoped<IAuditRepository, Infrastructure.Persistence.Repositories.AuditRepository>();
         services.AddScoped<IEmailSender, Infrastructure.Services.LoggingEmailSender>();
-        services.AddSingleton<IAuthSettings>(new AuthSettings(ExposeResetTokenInResponse: true));
+        services.AddSingleton<IAuthSettings>(new AuthSettings(
+            ExposeResetTokenInResponse: true, EmailVerificationEnabled: true));
 
         // Expansion registrations — keep in sync with Infrastructure/DependencyInjection.cs.
         services.AddSingleton<ITenantOverride, Infrastructure.Services.TenantOverride>();
@@ -106,6 +107,7 @@ internal static class TestServiceRegistration
         services.AddScoped<IOutboxWriter, Infrastructure.Services.OutboxWriter>();
         services.AddSingleton<IObjectStorage, InMemoryObjectStorage>();
         services.AddSingleton<IFileScanner, AlwaysCleanScanner>();
+        services.AddScoped<IScheduledReportRepository, Infrastructure.Persistence.Repositories.ScheduledReportRepository>();
         services.Configure<JwtSettings>(settings =>
         {
             settings.Secret = "integration-test-secret-at-least-32-characters-long";

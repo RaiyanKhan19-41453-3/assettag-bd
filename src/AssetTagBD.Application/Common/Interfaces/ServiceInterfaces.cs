@@ -85,6 +85,16 @@ public interface IEmailSender
     /// </summary>
     Task SendAsync(string to, string subject, string htmlBody, CancellationToken ct = default) =>
         SendPasswordResetAsync(to, $"{subject}\n\n{htmlBody}", ct);
+
+    /// <summary>Send a message with an optional report attachment.</summary>
+    Task SendWithAttachmentAsync(
+        string to,
+        string subject,
+        string htmlBody,
+        byte[]? attachment = null,
+        string? attachmentName = null,
+        CancellationToken ct = default) =>
+        SendAsync(to, subject, htmlBody, ct);
 }
 
 public sealed record AuditRecord(

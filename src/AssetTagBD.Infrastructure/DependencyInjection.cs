@@ -59,6 +59,7 @@ public static class DependencyInjection
         services.AddScoped<ISavedViewRepository, SavedViewRepository>();
         services.AddScoped<IOutboxRepository, OutboxRepository>();
         services.AddScoped<IAssetExpansionRepository, AssetExpansionRepository>();
+        services.AddScoped<IScheduledReportRepository, ScheduledReportRepository>();
         services.AddScoped<IReportWriter, ReportWriter>();
         services.AddScoped<ITotpService, TotpService>();
         services.AddSingleton<IWebhookSigner, WebhookSigner>();

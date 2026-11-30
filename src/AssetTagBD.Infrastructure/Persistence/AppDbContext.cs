@@ -75,6 +75,8 @@ public sealed class AppDbContext : DbContext, IUnitOfWork
 
     public DbSet<RateLimitCounter> RateLimitCounters => Set<RateLimitCounter>();
 
+    public DbSet<ScheduledReport> ScheduledReports => Set<ScheduledReport>();
+
     /// <summary>
     /// Write-side tenant guard. A handler that forgets to set TenantId gets the
     /// current tenant stamped in; a handler that tries to write another tenant's
@@ -193,5 +195,6 @@ public sealed class AppDbContext : DbContext, IUnitOfWork
         modelBuilder.Entity<WebhookDelivery>().HasQueryFilter(e => e.TenantId == _currentTenantId);
         modelBuilder.Entity<SavedView>().HasQueryFilter(e => e.TenantId == _currentTenantId);
         modelBuilder.Entity<OutboxMessage>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<ScheduledReport>().HasQueryFilter(e => e.TenantId == _currentTenantId);
     }
 }

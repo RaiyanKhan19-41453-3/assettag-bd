@@ -142,7 +142,7 @@ public sealed class SsoSignInCommandHandler : IRequestHandler<SsoSignInCommand, 
             // Re-read with the tenant loaded so deactivation takes effect
             // immediately. The linked subject, not the asserted email, is proof.
             var linked = await _users.GetByIdForAuthAsync(user.Id, cancellationToken);
-            if (linked is null || linked.Tenant is null || !linked.Tenant.IsActive)
+            if (linked is null || linked.Tenant is null || !linked.Tenant.IsActive || !linked.IsActive)
             {
                 return Result.Failure<AuthResponseDto>(AppErrors.Unauthorized(
                     "This SSO account is no longer active."));

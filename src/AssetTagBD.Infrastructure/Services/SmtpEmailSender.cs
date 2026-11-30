@@ -50,10 +50,19 @@ public sealed class SmtpEmailSender : IEmailSender
     }
 
     /// <summary>Generic transactional email used by verification and other flows.</summary>
-    public async Task SendAsync(
+    public Task SendAsync(
         string to,
         string subject,
         string htmlBody,
+        CancellationToken ct = default) =>
+        SendWithAttachmentAsync(to, subject, htmlBody, null, null, ct);
+
+    public async Task SendWithAttachmentAsync(
+        string to,
+        string subject,
+        string htmlBody,
+        byte[]? attachment = null,
+        string? attachmentName = null,
         CancellationToken ct = default)
     {
         var host = _configuration["Email:Smtp:Host"]
@@ -69,7 +78,12 @@ public sealed class SmtpEmailSender : IEmailSender
         message.From.Add(new MailboxAddress(fromName, from));
         message.To.Add(MailboxAddress.Parse(to));
         message.Subject = subject;
-        message.Body = new TextPart("html") { Text = htmlBody };
+        var builder = new BodyBuilder { HtmlBody = htmlBody };
+        if (attachment is { Length: > 0 })
+        {
+            builder.Attachments.Add(attachmentName ?? "report.xlsx", attachment);
+        }
+        message.Body = builder.ToMessageBody();
 
         using var client = new SmtpClient();
         await client.ConnectAsync(host, port, useSsl, ct);

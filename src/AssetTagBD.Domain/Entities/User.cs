@@ -33,6 +33,15 @@ public class User : BaseEntity
     /// <summary>TOTP secret. Redacted from logs; never returned by any API.</summary>
     public string? TwoFactorSecret { get; set; }
 
+    /// <summary>Deactivated accounts cannot sign in and their existing tokens stop
+    /// validating immediately (checked during JWT validation).</summary>
+    public bool IsActive { get; set; } = true;
+
+    public DateTime? DeactivatedAt { get; set; }
+
+    /// <summary>Set only after a single-use verification token is confirmed.</summary>
+    public bool EmailVerified { get; set; }
+
     /// <summary>The organisation this user belongs to.</summary>
     public Guid TenantId { get; set; }
 
