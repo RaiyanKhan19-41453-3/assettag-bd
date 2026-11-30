@@ -18,6 +18,26 @@ services:
       retries: 12
       start_period: 5s
 
+  minio:
+    image: ${MINIO_IMAGE:-quay.io/minio/minio:latest}
+    container_name: assettagbd-minio
+    user: "0:0"
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+
+  clamav:
+    image: ${CLAMAV_IMAGE:-clamav/clamav:latest}
+    container_name: assettagbd-clamav
+    restart: unless-stopped
+
   api:
     build:
       context: .
@@ -27,6 +47,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      minio:
+        condition: service_started
+      clamav:
+        condition: service_started
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       ASPNETCORE_URLS: http://+:8080
@@ -35,12 +59,32 @@ services:
       Jwt__Issuer: ${JWT_ISSUER:-AssetTagBD}
       Jwt__Audience: ${JWT_AUDIENCE:-AssetTagBD}
       Jwt__ExpiryMinutes: ${JWT_EXPIRY_MINUTES:-480}
+      Jwt__KeyId: ${JWT_KEY_ID:-v1}
+      Jwt__PreviousKeyId: ${JWT_PREVIOUS_KEY_ID:-v0}
+      Jwt__PreviousSecret: ${JWT_PREVIOUS_SECRET:-}
+      Auth__EmailVerificationEnabled: ${AUTH_EMAIL_VERIFICATION_ENABLED:-false}
+      Sso__Enabled: ${SSO_ENABLED:-false}
+      Sso__Authority: ${SSO_AUTHORITY:-}
+      Sso__ClientId: ${SSO_CLIENT_ID:-}
+      Sso__ClientSecret: ${SSO_CLIENT_SECRET:-}
+      Sso__AutoProvision: ${SSO_AUTOPROVISION:-false}
       Cors__AllowedOrigins__0: ${FRONTEND_ORIGIN:-http://localhost:3000}
       Cors__AllowedOrigins__1: http://localhost:5173
+      Cors__AllowedOrigins__2: http://localhost:5174
+      Cors__AllowedOrigins__3: http://127.0.0.1:5173
+      Cors__AllowedOrigins__4: http://127.0.0.1:5174
       Seed__AdminEmail: ${SEED_ADMIN_EMAIL:-admin@assettagbd.local}
       Seed__AdminPassword: ${SEED_ADMIN_PASSWORD:-Admin@123}
       Seed__SampleData: ${SEED_SAMPLE_DATA:-false}
       Auth__ExposeResetTokenInResponse: ${AUTH_EXPOSE_RESET_TOKEN:-false}
+      Minio__Endpoint: http://minio:9000
+      Minio__PublicEndpoint: http://localhost:${MINIO_PORT:-9000}
+      Minio__AccessKey: ${MINIO_ACCESS_KEY:-minioadmin}
+      Minio__SecretKey: ${MINIO_SECRET_KEY:-minioadmin}
+      Minio__Bucket: ${MINIO_BUCKET:-assettagbd}
+      ClamAV__Host: clamav
+      ClamAV__Port: 3310
+      ClamAV__Enabled: ${CLAMAV_ENABLED:-true}
     ports:
       - "${API_PORT:-5080}:8080"
 
@@ -53,6 +97,7 @@ services:
         VITE_DEMO_EMAIL: ${SEED_ADMIN_EMAIL:-admin@assettagbd.local}
         VITE_DEMO_PASSWORD: ${SEED_ADMIN_PASSWORD:-Admin@123}
         VITE_DEMO_SAMPLE: ${SEED_SAMPLE_DATA:-false}
+        VITE_DEMO_URL: ${VITE_DEMO_URL:-}
     container_name: assettagbd-frontend
     restart: unless-stopped
     depends_on:
@@ -62,3 +107,4 @@ services:
 
 volumes:
   postgres-data:
+  minio-data:

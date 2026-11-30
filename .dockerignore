@@ -16,6 +16,8 @@
 .env
 .env.*
 !.env.example
+secrets/
+backups/
 **/appsettings.*.local.json
 **/secrets.json
 

@@ -4,6 +4,11 @@
 
 {$DOMAIN} {
 	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+	}
 
 	log {
 		output stdout
@@ -13,11 +18,30 @@
 	# Only the API is public. Health probes and Prometheus scrape the API
 	# directly on the internal compose network (api:8080), not through Caddy.
 	handle /api/* {
-		reverse_proxy api:8080
+		reverse_proxy api:8080 {
+			# Replace (never append to) a client-supplied X-Forwarded-For so the
+			# rate limiter cannot be reset by spoofing the header.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	# Everything else is the SPA (including client-side routes).
 	handle {
 		reverse_proxy frontend:80
 	}
+}
+
+# Pre-signed object downloads use a dedicated hostname so the S3 signature
+# path is never rewritten by the proxy. Requires DNS: objects.<DOMAIN>.
+objects.{$DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+	}
+	log {
+		output stdout
+		format json
+	}
+	reverse_proxy minio:9000
 }

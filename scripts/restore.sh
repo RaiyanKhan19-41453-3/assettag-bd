@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-set -a; source .env; set +a
+if [[ -f .env ]]; then set -a; source .env; set +a; fi
 export DOMAIN="${DOMAIN:-localhost}"
 export EMAIL="${EMAIL:-admin@example.com}"
 

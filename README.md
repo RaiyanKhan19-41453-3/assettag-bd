@@ -28,6 +28,25 @@
 - **Modern auth** — JWT access tokens, hashed rotating refresh tokens, single-use password resets, `token_version` revocation and role-based authorisation.
 - **Production-minded** — structured JSON logs, health probes, Prometheus metrics, secret files, Caddy TLS, backups with a tested restore path, and CI that smoke-tests the production stack.
 
+## Expanded platform features
+
+The extra features in `docs/IMPLEMENTATION_PLAN.md` are implemented on top of the original MVP:
+
+- **Physical inventory audits** — create a campaign, scan/count assets (idempotent per asset), then complete it and export a discrepancy report. The `/audit` page remains the append-only activity log; campaigns live under `/audit-campaigns`.
+- **Locations, departments and vendors** — first-class tenant-owned records with unique names, linked from assets and users, and filterable in the register.
+- **Notifications & reminders** — an inbox with unread badge plus a tenant-aware background worker that raises assignment-due, warranty-expiry and overdue-maintenance alerts.
+- **Cost, vendor and depreciation data** — decimal purchase cost, useful life and derived book value on the dashboard; Bengali locale formatting is available in the SPA.
+- **Photos & documents** — streaming per-asset uploads scanned by ClamAV and stored in MinIO with pre-signed downloads; no file-size cap.
+- **Reports** — XLSX/CSV exports of assets, audit history and individual campaigns via ClosedXML.
+- **Workflows** — asset request/approval, atomic transfer (close old assignment + open new one in one transaction), disposal with reason and SuperAdmin gate, and preventive maintenance schedules with generated tickets.
+- **Handover evidence** — due dates and a canvas-captured signature on assignments, with signature payloads excluded from the audit log.
+- **Custom fields** — category-aware field definitions with typed values on assets.
+- **Integrations** — hashed API keys (shown once, usable via `X-Api-Key`, optional read-only/expiry) and signed webhooks with delivery log and a transactional outbox. The `secret` returned once at webhook creation is the exact HMAC-SHA256 key for the `X-AssetTagBD-Signature` header.
+- **Saved views & advanced search** — structured filters over cost, location, department and vendor, persisted per user.
+- **Frontend platform** — Bengali/English i18n, dark mode, offline PWA scanner with a replay queue, barcode formats alongside QR, and shared pagination.
+
+Foundations added with these features: database-enforced tenant writes, optimistic concurrency (`RowVersion`), immutable audit with an allowlist redactor, a PostgreSQL advisory lock around startup migrations, a distributed rate limiter, and a worker with explicit tenant context. See `docs/DESIGN_REVIEW.md` for why these came first.
+
 ## Stack
 
 - **Backend:** ASP.NET Core 8 Web API, EF Core 8, PostgreSQL, Clean Architecture (Domain → Application → Infrastructure → API), MediatR + FluentValidation, BCrypt, JWT, QRCoder, ClosedXML, MailKit.
@@ -93,7 +112,7 @@ src/
   AssetTagBD.Infrastructure/ EF Core, repositories, JWT/BCrypt/QR/Excel/email services, migrations
   AssetTagBD.API/            Controllers, auth, exception middleware, health, metrics, seeding
 frontend/                    React SPA (services → hooks → components → pages)
-tests/                       49 xUnit integration + HTTP-pipeline tests
+tests/                       84 xUnit integration + HTTP-pipeline tests
 docker-compose*.yml          Development and production stacks
 monitoring/                  Prometheus scrape config and alert rules
 scripts/                     Backup and restore scripts
@@ -128,7 +147,7 @@ Integration tests run against real PostgreSQL Testcontainers, so Docker must be 
 dotnet test AssetTagBD.sln
 ```
 
-The 49 tests cover tenant isolation, company sign-up, invite-only registration, assignments, maintenance, import, pagination, token rotation/revocation, and an HTTP pipeline suite using `WebApplicationFactory` for auth status codes, role gates and cross-tenant 404s. CI runs the backend build + tests, a NuGet vulnerability audit, frontend lint/typecheck/build and `npm audit`, Docker image builds, Caddy config validation and a production-stack auth smoke test on every push and PR.
+The 84 tests cover tenant isolation, company sign-up, invite-only registration, assignments, maintenance, import, pagination, token rotation/revocation, and an HTTP pipeline suite using `WebApplicationFactory` for auth status codes, role gates and cross-tenant 404s. CI runs the backend build + tests, a NuGet vulnerability audit, frontend lint/typecheck/build and `npm audit`, Docker image builds, Caddy config validation and a production-stack auth smoke test on every push and PR.
 
 ## Production deployment
 
@@ -145,8 +164,15 @@ printf 'unused-if-no-smtp' > secrets/smtp_password.txt
 
 export DOMAIN=assets.example.com
 export EMAIL=you@example.com
+# Must be a strong, non-default value; startup rejects minioadmin/change-me-*.
+export MINIO_SECRET_KEY=a-strong-minio-secret-key
 docker compose -f docker-compose.prod.yml up -d --build
 ```
+
+Point **two** DNS records at this host: `assets.example.com` and
+`objects.assets.example.com`. Caddy needs both for Let's Encrypt; without the
+`objects.` record, Caddy cannot issue its certificate and every pre-signed
+attachment URL fails. Inbound 80/443 must be reachable for ACME.
 
 The API reads secrets through `SecretReader` (`JWT_SECRET_FILE`, `ConnectionStrings__DefaultConnection_FILE`, `Seed__AdminPassword_FILE`, `Email__Smtp__Password_FILE`), so images are identical across environments. Caddy proxies only `/api/*` to the API; no application port is published publicly. Health probes and `/metrics` are intentionally **not** routed through Caddy — scrape them on the internal Docker network (`api:8080`).
 
@@ -163,7 +189,10 @@ Example Prometheus scrape config and alert rules are in `monitoring/`.
 
 ```bash
 scripts/backup.sh                       # backups/assettagbd_<timestamp>.dump.gz
+scripts/backup-objects.sh               # mirror the MinIO bucket off-site
+scripts/backup-offsite.sh                # copy the verified DB dump off-site
 ASSUME_YES=1 scripts/restore.sh backups/assettagbd_....dump.gz
+scripts/restore-drill.sh                 # restore into a throwaway DB and verify
 # production:
 COMPOSE_FILE=docker-compose.prod.yml scripts/backup.sh
 ```
@@ -176,10 +205,13 @@ Runtime settings can be overridden with environment variables (see `.env.example
 
 ## Remaining work
 
-This is a strong MVP, not a finished commercial product. Before selling to real clients:
+The earlier known limits have been addressed:
 
-- Replace the dev logging email fallback with a real SMTP provider and add an email verification flow.
-- Add off-site backup storage and a scheduled restore drill; deploy Prometheus/Alertmanager from `monitoring/`.
-- Add pagination to secondary lists (users, history, logs) and soft-delete/archival for audit history.
-- Add API-rate limiting at the edge and a distributed throttle instead of the in-process one.
-- Add a privacy policy, terms and a live demo URL for the portfolio.
+- **Attachments** now stream to MinIO (S3-compatible) with tenant-scoped keys, pre-signed download URLs and ClamAV scanning. There is no upload byte cap; the legacy inline `bytea` column is migrated at startup. Images are configurable via `MINIO_IMAGE` / `CLAMAV_IMAGE`.
+- **Auth** uses HttpOnly SameSite cookies with double-submit CSRF instead of `localStorage`; Bearer clients still work. JWTs carry a `kid` and validate against current + previous secrets, and a generic OIDC provider is implemented behind `Sso:Enabled`.
+- **Email** has a generic `IEmailSender.SendAsync` plus single-use verification tokens; the logging sender still refuses to run in production without SMTP.
+- **Observability** ships Prometheus + Alertmanager in the production compose, with the corrected readiness alert. Alertmanager's default receiver is a no-op until you configure a real route.
+- **Backups** have `scripts/backup-offsite.sh` (S3/MinIO copy) and `scripts/restore-drill.sh` (restore into a throwaway database and verify counts).
+- **UX** has a real month-grid maintenance calendar, public privacy/terms pages and an optional live-demo link (`VITE_DEMO_URL`).
+
+Remaining operator work before selling to real clients: configure a real SMTP provider and an off-site bucket, point OIDC at your identity provider, add a real Alertmanager receiver, schedule the backup/restore scripts with your cron scheduler, and supply a live demo URL. Email verification is audit-recorded rather than stored as a user flag (no schema change); add a `EmailVerified` column if you need to gate features on it.

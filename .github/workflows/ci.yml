@@ -29,7 +29,7 @@ jobs:
           fi
 
       - name: Build
-        run: dotnet build AssetTagBD.sln --no-restore --no-incremental
+        run: dotnet build AssetTagBD.sln --no-restore --no-incremental --warnaserror
 
       - name: Test (PostgreSQL Testcontainer)
         run: dotnet test AssetTagBD.sln --no-build --verbosity minimal
@@ -79,6 +79,7 @@ jobs:
           echo "postgres" > secrets/db_password.txt
           echo "Admin@123" > secrets/admin_password.txt
           echo "unused-in-ci" > secrets/smtp_password.txt
+          printf 'ci-minio-secret-key-change-me\n' > secrets/minio_secret_key.txt
           DOMAIN=ci.example.com EMAIL=ci@example.com docker compose -f docker-compose.prod.yml config > /dev/null
           docker run --rm -e DOMAIN=ci.example.com -e EMAIL=ci@example.com \
             -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine \
@@ -87,6 +88,7 @@ jobs:
       - name: Smoke test production stack
         run: |
           export DOMAIN=ci.example.com EMAIL=ci@example.com
+          export SECURITY_ALLOW_WEAK_DEFAULTS=true
           docker compose -f docker-compose.prod.yml up -d --build
           for i in $(seq 1 60); do
             docker compose -f docker-compose.prod.yml exec -T api \
@@ -101,4 +103,23 @@ jobs:
           docker compose -f docker-compose.prod.yml exec -T api curl -fsS \
             http://127.0.0.1:8080/api/dashboard/summary \
             -H "Authorization: Bearer $TOKEN" > /dev/null
+          docker compose -f docker-compose.prod.yml exec -T api curl -fsS \
+            http://127.0.0.1:8080/api/notifications/unread-count \
+            -H "Authorization: Bearer $TOKEN" > /dev/null
+          docker compose -f docker-compose.prod.yml exec -T api curl -fsS \
+            http://127.0.0.1:8080/api/dashboard/alerts \
+            -H "Authorization: Bearer $TOKEN" > /dev/null
+
+          # Cookie/BFF + CSRF smoke: the browser path must be verified too.
+          docker compose -f docker-compose.prod.yml exec -T api curl -sS \
+            -c /tmp/ci.cookies -X POST http://127.0.0.1:8080/api/auth/cookie-login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"admin@assettagbd.local","password":"Admin@123"}' | jq -e .email > /dev/null
+          docker compose -f docker-compose.prod.yml exec -T api curl -fsS \
+            -b /tmp/ci.cookies http://127.0.0.1:8080/api/auth/me > /dev/null
+          CSRF_CODE=$(docker compose -f docker-compose.prod.yml exec -T api \
+            curl -sS -o /dev/null -w '%{http_code}' -b /tmp/ci.cookies \
+            -X POST http://127.0.0.1:8080/api/assets \
+            -H 'Content-Type: application/json' -d '{}')
+          test "$CSRF_CODE" = "403"
           docker compose -f docker-compose.prod.yml down -v

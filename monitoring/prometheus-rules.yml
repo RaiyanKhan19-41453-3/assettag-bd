@@ -22,10 +22,12 @@ groups:
           description: "Check structured logs in the api container."
 
       - alert: DatabaseNotReady
-        expr: up{job="assettagbd-api"} == 0
+        expr: |
+          sum(rate(http_request_duration_seconds_count{job="assettagbd-api",code="503"}[5m])) > 0
         for: 5m
         labels:
           severity: critical
         annotations:
-          summary: "API (and therefore database readiness) is unreachable"
-          description: "Check /health/ready on the api container."
+          summary: "Readiness probe is failing"
+          description: "The API is returning 503 from /health/ready; inspect the database container."
+          runbook: "docker compose -f docker-compose.prod.yml logs db"

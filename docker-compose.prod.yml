@@ -22,6 +22,24 @@ services:
       timeout: 5s
       retries: 12
 
+  minio:
+    image: ${MINIO_IMAGE:-quay.io/minio/minio:latest}
+    container_name: assettagbd-minio-prod
+    user: "0:0"
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_LOG_LEVEL: ${MINIO_LOG_LEVEL:-}
+    volumes:
+      - minio-data-prod:/data
+
+  clamav:
+    image: ${CLAMAV_IMAGE:-clamav/clamav:latest}
+    container_name: assettagbd-clamav-prod
+    restart: unless-stopped
+
   api:
     build:
       context: .
@@ -31,25 +49,48 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      minio:
+        condition: service_started
+      clamav:
+        condition: service_started
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_ALLOWEDHOSTS: ${DOMAIN},objects.${DOMAIN},localhost,127.0.0.1
       ConnectionStrings__DefaultConnection_FILE: /run/secrets/db_connection
       JWT_SECRET_FILE: /run/secrets/jwt_secret
       Jwt__Issuer: ${JWT_ISSUER:-AssetTagBD}
       Jwt__Audience: ${JWT_AUDIENCE:-AssetTagBD}
       Jwt__ExpiryMinutes: ${JWT_EXPIRY_MINUTES:-480}
+      Jwt__KeyId: ${JWT_KEY_ID:-v1}
+      Jwt__PreviousKeyId: ${JWT_PREVIOUS_KEY_ID:-v0}
+      Jwt__PreviousSecret: ${JWT_PREVIOUS_SECRET:-}
+      Auth__EmailVerificationEnabled: ${AUTH_EMAIL_VERIFICATION_ENABLED:-false}
+      Sso__Enabled: ${SSO_ENABLED:-false}
+      Sso__Authority: ${SSO_AUTHORITY:-}
+      Sso__ClientId: ${SSO_CLIENT_ID:-}
+      Sso__ClientSecret: ${SSO_CLIENT_SECRET:-}
+      Sso__AutoProvision: ${SSO_AUTOPROVISION:-false}
       Cors__AllowedOrigins__0: https://${DOMAIN:?DOMAIN is required}
       Seed__AdminEmail: ${SEED_ADMIN_EMAIL:-admin@assettagbd.local}
       Seed__AdminPassword_FILE: /run/secrets/admin_password
       Seed__SampleData: "false"
       Auth__ExposeResetTokenInResponse: "false"
+      SECURITY_ALLOW_WEAK_DEFAULTS: ${SECURITY_ALLOW_WEAK_DEFAULTS:-false}
       Email__From: ${EMAIL_FROM:-noreply@assettagbd.local}
       Email__Smtp__Host: ${SMTP_HOST:-}
       Email__Smtp__Port: ${SMTP_PORT:-587}
       Email__Smtp__User: ${SMTP_USER:-}
       Email__Smtp__UseSsl: ${SMTP_USE_SSL:-false}
       Email__Smtp__Password_FILE: /run/secrets/smtp_password
+      Minio__Endpoint: http://minio:9000
+      Minio__PublicEndpoint: https://objects.${DOMAIN:?DOMAIN is required}
+      Minio__AccessKey: ${MINIO_ACCESS_KEY:-minioadmin}
+      Minio__SecretKey: ${MINIO_SECRET_KEY:-minioadmin}
+      Minio__Bucket: ${MINIO_BUCKET:-assettagbd}
+      ClamAV__Host: clamav
+      ClamAV__Port: 3310
+      ClamAV__Enabled: ${CLAMAV_ENABLED:-true}
     secrets:
       - db_connection
       - jwt_secret
@@ -71,6 +112,29 @@ services:
     restart: unless-stopped
     depends_on:
       - api
+
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.3.1}
+    container_name: assettagbd-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    volumes:
+      - ./monitoring:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      - api
+
+  alertmanager:
+    image: ${ALERTMANAGER_IMAGE:-prom/alertmanager:v0.28.1}
+    container_name: assettagbd-alertmanager
+    restart: unless-stopped
+    command: --config.file=/etc/alertmanager/alertmanager.yml
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    depends_on:
+      - prometheus
 
   caddy:
     image: caddy:2-alpine
@@ -106,5 +170,7 @@ secrets:
 
 volumes:
   postgres-data-prod:
+  minio-data-prod:
+  prometheus-data:
   caddy-data:
   caddy-config:
