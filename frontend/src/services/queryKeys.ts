@@ -28,12 +28,15 @@ export const queryKeys = {
     list: (page?: number) => ['maintenance-schedules', 'list', page ?? 1] as const
   },
   dashboard: {
+    all: ['dashboard'] as const,
     summary: ['dashboard', 'summary'] as const,
-    alerts: ['dashboard', 'alerts'] as const
+    alerts: ['dashboard', 'alerts'] as const,
+    trends: (months: number) => ['dashboard', 'trends', months] as const
   },
   users: {
     all: ['users'] as const,
-    list: (role?: string) => ['users', 'list', role ?? 'all'] as const
+    list: (role?: string, includeInactive = false) =>
+      ['users', 'list', role ?? 'all', includeInactive] as const
   },
   audit: {
     all: ['audit'] as const,
@@ -71,6 +74,10 @@ export const queryKeys = {
   },
   reports: {
     all: ['reports'] as const
+  },
+  scheduledReports: {
+    all: ['scheduled-reports'] as const,
+    list: () => ['scheduled-reports', 'list'] as const
   },
   apiKeys: {
     all: ['api-keys'] as const,

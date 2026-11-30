@@ -45,6 +45,9 @@ export interface User {
   department?: string | null
   departmentId?: string | null
   twoFactorEnabled?: boolean
+  isActive?: boolean
+  emailVerified?: boolean
+  deactivatedAt?: string | null
 }
 
 export interface AuthResponse {
@@ -162,6 +165,14 @@ export interface DashboardAlert {
   assetId?: string | null
   dueDate?: string | null
   createdAt?: string
+}
+
+/** One month of activity returned by GET /dashboard/trends. */
+export interface DashboardTrend {
+  month: string
+  assetsCreated: number
+  assignments: number
+  maintenanceTickets: number
 }
 
 export interface ApiErrorResponse {
@@ -451,6 +462,36 @@ export interface CreateMaintenanceScheduleRequest {
 }
 
 export interface UpdateMaintenanceScheduleRequest extends Partial<CreateMaintenanceScheduleRequest> {}
+
+export type ScheduledReportType = 'assets' | 'audit' | 'campaign'
+
+export interface ScheduledReport {
+  id: string
+  name: string
+  /** assets | audit | campaign */
+  reportType: ScheduledReportType | string
+  campaignId?: string | null
+  format: ReportFormat
+  recipientsCsv: string
+  intervalDays: number
+  nextRunAt: string
+  isActive: boolean
+  lastRunAt?: string | null
+  lastError?: string | null
+}
+
+export interface CreateScheduledReportRequest {
+  name: string
+  reportType: ScheduledReportType
+  campaignId?: string | null
+  format: ReportFormat
+  recipientsCsv: string
+  intervalDays: number
+  nextRunAt: string
+  isActive?: boolean
+}
+
+export interface UpdateScheduledReportRequest extends Partial<CreateScheduledReportRequest> {}
 
 export interface ApiKey {
   id: string

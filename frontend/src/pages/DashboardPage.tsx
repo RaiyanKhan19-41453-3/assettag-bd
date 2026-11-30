@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
+  BarChart3,
   Bell,
   Boxes,
   CheckCircle2,
@@ -13,14 +14,16 @@ import {
 import { useTranslation } from 'react-i18next'
 import { RecentActivity } from '../components/dashboard/RecentActivity'
 import { StatCard } from '../components/dashboard/StatCard'
+import { TrendsChart } from '../components/dashboard/TrendsChart'
 import { ErrorState } from '../components/common/ErrorState'
 import { LoadingSpinner } from '../components/common/LoadingSpinner'
 import { useAuth } from '../context/AuthContext'
 import { useDashboardAlerts } from '../hooks/useDashboardAlerts'
-import { useDashboardSummary } from '../hooks/useDashboard'
+import { useDashboardSummary, useDashboardTrends } from '../hooks/useDashboard'
 
 export function DashboardPage() {
   const { data, isLoading, isError, refetch } = useDashboardSummary()
+  const { data: trends, isLoading: trendsLoading } = useDashboardTrends()
   const { data: alerts } = useDashboardAlerts()
   const { t } = useTranslation()
   const { user, hasRole } = useAuth()
@@ -52,6 +55,23 @@ export function DashboardPage() {
         <StatCard label="Under maintenance" value={data.underMaintenanceAssets} icon={AlertTriangle} tone="amber" />
         <StatCard label="Available" value={data.availableAssets} icon={CheckCircle2} tone="green" />
         <StatCard label={t('dashboard.bookValue')} value={new Intl.NumberFormat('en-US', { style: 'currency', currency: 'BDT', maximumFractionDigits: 0 }).format(data.bookValue ?? 0)} icon={TrendingUp} tone="brand" />
+      </div>
+
+      <div className="card p-5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{t('dashboard.trends.title')}</h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t('dashboard.trends.subtitle')}</p>
+          </div>
+          <BarChart3 className="h-5 w-5 shrink-0 text-slate-400" />
+        </div>
+        <div className="mt-5">
+          {trendsLoading ? (
+            <div className="flex min-h-48 items-center justify-center"><LoadingSpinner label={t('common.loading')} /></div>
+          ) : (
+            <TrendsChart data={trends ?? []} />
+          )}
+        </div>
       </div>
 
       <div className="card overflow-hidden">

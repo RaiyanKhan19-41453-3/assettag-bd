@@ -28,6 +28,7 @@ import { PrivacyPage } from './pages/PrivacyPage'
 import { ReportsPage } from './pages/ReportsPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { SavedViewsPage } from './pages/SavedViewsPage'
+import { ScheduledReportsPage } from './pages/ScheduledReportsPage'
 import { SecuritySettingsPage } from './pages/SecuritySettingsPage'
 import { SignupCompanyPage } from './pages/SignupCompanyPage'
 import { TeamPage } from './pages/TeamPage'
@@ -114,6 +115,7 @@ export default function App() {
             <Route path="/maintenance-schedules" element={<MaintenanceSchedulesPage />} />
             <Route path="/maintenance-calendar" element={<MaintenanceCalendarPage />} />
             <Route path="/reports" element={<ReportsPage />} />
+            <Route path="/scheduled-reports" element={<ScheduledReportsPage />} />
           </Route>
 
           <Route element={<ProtectedRoute allowedRoles={['SuperAdmin']} />}>

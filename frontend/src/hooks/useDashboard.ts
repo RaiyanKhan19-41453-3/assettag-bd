@@ -8,3 +8,10 @@ export function useDashboardSummary() {
     queryFn: () => dashboardService.summary()
   })
 }
+
+export function useDashboardTrends(months = 6) {
+  return useQuery({
+    queryKey: queryKeys.dashboard.trends(months),
+    queryFn: () => dashboardService.trends(months)
+  })
+}
