@@ -114,6 +114,12 @@ internal static class TestServiceRegistration
         services.AddScoped<IHrisSyncRunRepository, Infrastructure.Persistence.Repositories.HrisSyncRunRepository>();
         services.AddScoped<IWarrantyClaimRepository, Infrastructure.Persistence.Repositories.WarrantyClaimRepository>();
         services.AddScoped<IRepairRecordRepository, Infrastructure.Persistence.Repositories.RepairRecordRepository>();
+        services.AddScoped<IKioskTransactionRepository, Infrastructure.Persistence.Repositories.KioskTransactionRepository>();
+        services.AddScoped<IDuplicateAssetRepository, Infrastructure.Persistence.Repositories.DuplicateAssetRepository>();
+        services.AddScoped<IRetentionPolicyRepository, Infrastructure.Persistence.Repositories.RetentionPolicyRepository>();
+        services.AddScoped<ITenantPlanRepository, Infrastructure.Persistence.Repositories.TenantPlanRepository>();
+        services.AddScoped<ITenantBrandingRepository, Infrastructure.Persistence.Repositories.TenantBrandingRepository>();
+        services.AddScoped<IPrivacyDataRepository, Infrastructure.Persistence.Repositories.PrivacyDataRepository>();
         services.Configure<JwtSettings>(settings =>
         {
             settings.Secret = "integration-test-secret-at-least-32-characters-long";

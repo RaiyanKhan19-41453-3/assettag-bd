@@ -66,6 +66,12 @@ public static class DependencyInjection
         services.AddScoped<IHrisSyncRunRepository, HrisSyncRunRepository>();
         services.AddScoped<IWarrantyClaimRepository, WarrantyClaimRepository>();
         services.AddScoped<IRepairRecordRepository, RepairRecordRepository>();
+        services.AddScoped<IKioskTransactionRepository, KioskTransactionRepository>();
+        services.AddScoped<IDuplicateAssetRepository, DuplicateAssetRepository>();
+        services.AddScoped<IRetentionPolicyRepository, RetentionPolicyRepository>();
+        services.AddScoped<ITenantPlanRepository, TenantPlanRepository>();
+        services.AddScoped<ITenantBrandingRepository, TenantBrandingRepository>();
+        services.AddScoped<IPrivacyDataRepository, PrivacyDataRepository>();
         services.AddScoped<IReportWriter, ReportWriter>();
         services.AddScoped<ITotpService, TotpService>();
         services.AddSingleton<IWebhookSigner, WebhookSigner>();

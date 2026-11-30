@@ -2,6 +2,7 @@ using AssetTagBD.Application.Common.Extensions;
 using AssetTagBD.Application.Common.Interfaces;
 using AssetTagBD.Application.Common.Models;
 using AssetTagBD.Application.DTOs.Assets;
+using AssetTagBD.Application.Features.Platform;
 using AssetTagBD.Domain.Entities;
 using AssetTagBD.Domain.Enums;
 using FluentValidation;
@@ -55,6 +56,7 @@ public sealed class CreateAssetCommandHandler : IRequestHandler<CreateAssetComma
     private readonly IOutboxWriter _outbox;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
+    private readonly IServiceProvider _services;
 
     public CreateAssetCommandHandler(
         IAssetRepository assets,
@@ -63,7 +65,8 @@ public sealed class CreateAssetCommandHandler : IRequestHandler<CreateAssetComma
         ICustomFieldRepository customFields,
         IOutboxWriter outbox,
         IUnitOfWork unitOfWork,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        IServiceProvider services)
     {
         _assets = assets;
         _qrCodeService = qrCodeService;
@@ -72,6 +75,7 @@ public sealed class CreateAssetCommandHandler : IRequestHandler<CreateAssetComma
         _outbox = outbox;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
+        _services = services;
     }
 
     public async Task<Result<AssetDto>> Handle(CreateAssetCommand request, CancellationToken cancellationToken)
@@ -79,6 +83,12 @@ public sealed class CreateAssetCommandHandler : IRequestHandler<CreateAssetComma
         if (!_currentUser.TenantId.HasValue)
         {
             return Result.Failure<AssetDto>(AppErrors.Unauthorized("An active tenant is required."));
+        }
+
+        var (_, maxAssets) = await PlanLimits.ResolveAsync(_services, cancellationToken);
+        if (await _assets.CountAllAsync(cancellationToken) >= maxAssets)
+        {
+            return Result.Failure<AssetDto>(AppErrors.Conflict("Plan limit reached"));
         }
 
         var assetTag = string.IsNullOrWhiteSpace(request.AssetTag)

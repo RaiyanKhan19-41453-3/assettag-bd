@@ -2,6 +2,7 @@ using AssetTagBD.Application.Common.Interfaces;
 using AssetTagBD.Application.Common.Models;
 using AssetTagBD.Application.DTOs.Auth;
 using AssetTagBD.Application.DTOs.Users;
+using AssetTagBD.Application.Features.Platform;
 using AssetTagBD.Domain.Entities;
 using AssetTagBD.Domain.Enums;
 using FluentValidation;
@@ -38,17 +39,20 @@ public sealed class RegisterCommandHandler : IRequestHandler<RegisterCommand, Re
     private readonly IPasswordHasher _passwordHasher;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
+    private readonly IServiceProvider _services;
 
     public RegisterCommandHandler(
         IUserRepository users,
         IPasswordHasher passwordHasher,
         IUnitOfWork unitOfWork,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        IServiceProvider services)
     {
         _users = users;
         _passwordHasher = passwordHasher;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
+        _services = services;
     }
 
     public async Task<Result<UserDto>> Handle(RegisterCommand request, CancellationToken cancellationToken)
@@ -56,6 +60,13 @@ public sealed class RegisterCommandHandler : IRequestHandler<RegisterCommand, Re
         if (!_currentUser.TenantId.HasValue)
         {
             return Result.Failure<UserDto>(AppErrors.Unauthorized("An active tenant is required."));
+        }
+
+        var (maxUsers, _) = await PlanLimits.ResolveAsync(_services, cancellationToken);
+        var activeUsers = (await _users.GetAllAsync(cancellationToken)).Count(user => user.IsActive);
+        if (activeUsers >= maxUsers)
+        {
+            return Result.Failure<UserDto>(AppErrors.Conflict("Plan limit reached"));
         }
 
         var email = request.Email.Trim().ToLowerInvariant();

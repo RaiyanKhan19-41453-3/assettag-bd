@@ -84,6 +84,11 @@ public sealed class AppDbContext : DbContext, IUnitOfWork
     public DbSet<WarrantyClaim> WarrantyClaims => Set<WarrantyClaim>();
     public DbSet<RepairRecord> RepairRecords => Set<RepairRecord>();
 
+    public DbSet<KioskTransaction> KioskTransactions => Set<KioskTransaction>();
+    public DbSet<RetentionPolicy> RetentionPolicies => Set<RetentionPolicy>();
+    public DbSet<TenantPlan> TenantPlans => Set<TenantPlan>();
+    public DbSet<TenantBranding> TenantBrandings => Set<TenantBranding>();
+
     /// <summary>
     /// Write-side tenant guard. A handler that forgets to set TenantId gets the
     /// current tenant stamped in; a handler that tries to write another tenant's
@@ -209,5 +214,9 @@ public sealed class AppDbContext : DbContext, IUnitOfWork
         modelBuilder.Entity<HrisSyncRun>().HasQueryFilter(e => e.TenantId == _currentTenantId);
         modelBuilder.Entity<WarrantyClaim>().HasQueryFilter(e => e.TenantId == _currentTenantId);
         modelBuilder.Entity<RepairRecord>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<KioskTransaction>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<RetentionPolicy>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<TenantPlan>().HasQueryFilter(e => e.TenantId == _currentTenantId);
+        modelBuilder.Entity<TenantBranding>().HasQueryFilter(e => e.TenantId == _currentTenantId);
     }
 }

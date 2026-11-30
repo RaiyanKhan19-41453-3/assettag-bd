@@ -1,5 +1,6 @@
 using AssetTagBD.Application.Common.Interfaces;
 using AssetTagBD.Application.Common.Models;
+using AssetTagBD.Application.DTOs.Assets;
 using AssetTagBD.Domain.Entities;
 using AssetTagBD.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -318,4 +319,108 @@ public sealed class RepairRecordRepository : Repository<RepairRecord>, IRepairRe
     public async Task<IReadOnlyList<RepairRecord>> GetForAssetAsync(Guid assetId, CancellationToken ct) =>
         await Set.AsNoTracking().Where(x => x.AssetId == assetId)
             .OrderByDescending(x => x.SentDate).ThenBy(x => x.Id).ToListAsync(ct);
+}
+
+public sealed class KioskTransactionRepository : Repository<KioskTransaction>, IKioskTransactionRepository
+{
+    public KioskTransactionRepository(AppDbContext context) : base(context) { }
+
+    public async Task<IReadOnlyList<KioskTransaction>> GetWithDetailsAsync(CancellationToken ct) =>
+        await Set.AsNoTracking()
+            .OrderByDescending(x => x.CheckedOutAt).ThenBy(x => x.Id)
+            .ToListAsync(ct);
+
+    public Task<KioskTransaction?> GetWithDetailsByIdAsync(Guid id, CancellationToken ct) =>
+        Set.FirstOrDefaultAsync(x => x.Id == id, ct);
+}
+
+public sealed class DuplicateAssetRepository : IDuplicateAssetRepository
+{
+    private readonly AppDbContext _context;
+
+    public DuplicateAssetRepository(AppDbContext context) => _context = context;
+
+    public async Task<IReadOnlyList<DuplicateGroupDto>> GetDuplicatesAsync(CancellationToken ct)
+    {
+        // The tenant/deleted filters on Assets apply here, so one tenant can
+        // never see another tenant's tags or serial numbers.
+        var assets = await _context.Assets.AsNoTracking()
+            .Select(x => new { x.Id, x.AssetTag, x.SerialNumber })
+            .ToListAsync(ct);
+
+        var groups = new List<DuplicateGroupDto>();
+        groups.AddRange(BuildGroups("AssetTag",
+            assets.Select(x => ((Guid Id, string? Value))(x.Id, x.AssetTag))));
+        groups.AddRange(BuildGroups("SerialNumber", assets.Select(x => (x.Id, Value: x.SerialNumber))));
+        return groups.OrderBy(x => x.Key).ThenBy(x => x.Value, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static IEnumerable<DuplicateGroupDto> BuildGroups(
+        string key, IEnumerable<(Guid Id, string? Value)> values)
+    {
+        return values
+            .Where(x => !string.IsNullOrWhiteSpace(x.Value))
+            .GroupBy(x => x.Value!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => new DuplicateGroupDto(
+                key,
+                group.Key,
+                group.Count(),
+                group.Select(x => x.Id).OrderBy(id => id).ToList()));
+    }
+}
+
+public sealed class RetentionPolicyRepository : Repository<RetentionPolicy>, IRetentionPolicyRepository
+{
+    public RetentionPolicyRepository(AppDbContext context) : base(context) { }
+
+    public Task<RetentionPolicy?> GetByEntityTypeAsync(string entityType, CancellationToken ct) =>
+        Set.FirstOrDefaultAsync(x => x.EntityType.ToLower() == entityType.ToLower(), ct);
+}
+
+public sealed class TenantPlanRepository : Repository<TenantPlan>, ITenantPlanRepository
+{
+    public TenantPlanRepository(AppDbContext context) : base(context) { }
+
+    public Task<TenantPlan?> GetCurrentAsync(CancellationToken ct) =>
+        Set.AsNoTracking().FirstOrDefaultAsync(ct);
+}
+
+public sealed class TenantBrandingRepository : Repository<TenantBranding>, ITenantBrandingRepository
+{
+    public TenantBrandingRepository(AppDbContext context) : base(context) { }
+
+    public Task<TenantBranding?> GetCurrentAsync(CancellationToken ct) =>
+        Set.AsNoTracking().FirstOrDefaultAsync(ct);
+}
+
+public sealed class PrivacyDataRepository : IPrivacyDataRepository
+{
+    private readonly AppDbContext _context;
+
+    public PrivacyDataRepository(AppDbContext context) => _context = context;
+
+    public async Task<IReadOnlyList<Assignment>> GetAssignmentsForUserAsync(Guid userId, CancellationToken ct) =>
+        await _context.Assignments.AsNoTracking()
+            .Include(x => x.Asset)
+            .Where(x => x.AssignedToUserId == userId)
+            .OrderByDescending(x => x.AssignedDate).ThenBy(x => x.Id)
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<AssetRequest>> GetRequestsForUserAsync(Guid userId, CancellationToken ct) =>
+        await _context.AssetRequests.AsNoTracking()
+            .Where(x => x.RequestedByUserId == userId)
+            .OrderByDescending(x => x.Id).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<AuditEntry>> GetAuditEntriesForUserAsync(Guid userId, CancellationToken ct) =>
+        await _context.AuditEntries.AsNoTracking()
+            .Where(x => x.ActorUserId == userId)
+            .OrderByDescending(x => x.OccurredAt).ThenBy(x => x.Id)
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<AssetFile>> GetFilesForUserAsync(Guid userId, CancellationToken ct) =>
+        await _context.AssetFiles.AsNoTracking()
+            .Where(x => x.UploadedByUserId == userId)
+            .OrderByDescending(x => x.UploadedAt).ThenBy(x => x.Id)
+            .ToListAsync(ct);
 }

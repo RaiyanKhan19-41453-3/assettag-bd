@@ -10,10 +10,12 @@ namespace AssetTagBD.Infrastructure.Services;
 public sealed class SmtpEmailSender : IEmailSender
 {
     private readonly IConfiguration _configuration;
+    private readonly ITenantBrandingRepository _branding;
 
-    public SmtpEmailSender(IConfiguration configuration)
+    public SmtpEmailSender(IConfiguration configuration, ITenantBrandingRepository branding)
     {
         _configuration = configuration;
+        _branding = branding;
     }
 
     public async Task SendPasswordResetAsync(string email, string token, CancellationToken cancellationToken = default)
@@ -50,12 +52,15 @@ public sealed class SmtpEmailSender : IEmailSender
     }
 
     /// <summary>Generic transactional email used by verification and other flows.</summary>
-    public Task SendAsync(
+    public async Task SendAsync(
         string to,
         string subject,
         string htmlBody,
-        CancellationToken ct = default) =>
-        SendWithAttachmentAsync(to, subject, htmlBody, null, null, ct);
+        CancellationToken ct = default)
+    {
+        var body = await WithBrandedFooterAsync(htmlBody, ct);
+        await SendCoreAsync(to, subject, body, null, null, ct);
+    }
 
     public async Task SendWithAttachmentAsync(
         string to,
@@ -64,6 +69,28 @@ public sealed class SmtpEmailSender : IEmailSender
         byte[]? attachment = null,
         string? attachmentName = null,
         CancellationToken ct = default)
+    {
+        var body = await WithBrandedFooterAsync(htmlBody, ct);
+        await SendCoreAsync(to, subject, body, attachment, attachmentName, ct);
+    }
+
+    private async Task<string> WithBrandedFooterAsync(
+        string htmlBody, CancellationToken cancellationToken)
+    {
+        // In background sweeps the tenant comes from ITenantOverride; for
+        // anonymous auth flows there is no tenant and the generic body is used.
+        var branding = await _branding.GetCurrentAsync(cancellationToken);
+        var footer = branding?.EmailFooterHtml;
+        return string.IsNullOrWhiteSpace(footer) ? htmlBody : htmlBody + footer;
+    }
+
+    private async Task SendCoreAsync(
+        string to,
+        string subject,
+        string htmlBody,
+        byte[]? attachment,
+        string? attachmentName,
+        CancellationToken ct)
     {
         var host = _configuration["Email:Smtp:Host"]
             ?? throw new InvalidOperationException("Email:Smtp:Host is not configured.");

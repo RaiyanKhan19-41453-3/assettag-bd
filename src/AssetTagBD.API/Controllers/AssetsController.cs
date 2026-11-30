@@ -69,6 +69,30 @@ public sealed class AssetsController : ApiControllerBase
     public async Task<IActionResult> GetByTag(string tag, CancellationToken cancellationToken) =>
         ToActionResult(await _mediator.Send(new GetAssetByTagQuery(tag), cancellationToken));
 
+    /// <summary>Groups of assets sharing a non-empty tag or serial number.</summary>
+    [HttpGet("duplicates")]
+    [Authorize(Roles = "SuperAdmin,ITManager")]
+    public async Task<IActionResult> Duplicates(CancellationToken cancellationToken) =>
+        ToActionResult(await _mediator.Send(new GetDuplicateAssetsQuery(), cancellationToken));
+
+    [HttpPost("bulk/update")]
+    [Authorize(Roles = "SuperAdmin,ITManager")]
+    public async Task<IActionResult> BulkUpdate(
+        [FromBody] BulkUpdateAssetsCommand command, CancellationToken cancellationToken) =>
+        ToActionResult(await _mediator.Send(command, cancellationToken));
+
+    [HttpPost("bulk/assign")]
+    [Authorize(Roles = "SuperAdmin,ITManager")]
+    public async Task<IActionResult> BulkAssign(
+        [FromBody] BulkAssignAssetsCommand command, CancellationToken cancellationToken) =>
+        ToActionResult(await _mediator.Send(command, cancellationToken));
+
+    [HttpPost("bulk/delete")]
+    [Authorize(Roles = "SuperAdmin")]
+    public async Task<IActionResult> BulkDelete(
+        [FromBody] BulkDeleteAssetsCommand command, CancellationToken cancellationToken) =>
+        ToActionResult(await _mediator.Send(command, cancellationToken));
+
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken) =>
         ToActionResult(await _mediator.Send(new GetAssetByIdQuery(id), cancellationToken));

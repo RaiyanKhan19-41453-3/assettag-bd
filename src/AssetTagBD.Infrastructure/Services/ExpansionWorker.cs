@@ -78,6 +78,7 @@ public sealed class ExpansionWorker : BackgroundService
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 try
                 {
+                    await PurgeExpiredDataAsync(db, tenantId, cancellationToken);
                     await GenerateRemindersAsync(db, tenantId, cancellationToken);
                     await GenerateRecurringTicketsAsync(db, cancellationToken);
                     await EvaluateEscalationsAsync(db, tenantId, cancellationToken);
@@ -114,6 +115,65 @@ public sealed class ExpansionWorker : BackgroundService
             finally
             {
                 _tenantOverride.Set(null);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Retention sweep. Only disposable rows are removed. AuditEntries are
+    /// deliberately NEVER purged: they are append-only and a database trigger
+    /// denies UPDATE/DELETE on that table, so an "Audit" policy is configuration
+    /// only. When a tenant has no policies the safe default is 365 days.
+    /// </summary>
+    private async Task PurgeExpiredDataAsync(
+        AppDbContext db, Guid tenantId, CancellationToken cancellationToken)
+    {
+        var policies = await db.RetentionPolicies.AsNoTracking()
+            .Where(policy => policy.IsActive)
+            .ToListAsync(cancellationToken);
+
+        var rules = policies.Count == 0
+            ? new[] { ("notification", 365), ("outbox", 365), ("webhookdelivery", 365) }
+            : policies
+                .Where(policy =>
+                    string.Equals(policy.EntityType.Trim(), "Notification", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(policy.EntityType.Trim(), "Outbox", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(policy.EntityType.Trim(), "WebhookDelivery", StringComparison.OrdinalIgnoreCase))
+                .Select(policy => (policy.EntityType.Trim().ToLowerInvariant(), policy.RetentionDays))
+                .ToArray();
+
+        var now = DateTime.UtcNow;
+        foreach (var (entityType, retentionDays) in rules)
+        {
+            var cutoff = now.AddDays(-Math.Max(1, retentionDays));
+            try
+            {
+                var deleted = entityType switch
+                {
+                    "notification" => await db.Notifications
+                        .Where(row => row.TenantId == tenantId && row.CreatedAt < cutoff)
+                        .ExecuteDeleteAsync(cancellationToken),
+                    "outbox" => await db.OutboxMessages
+                        .Where(row => row.TenantId == tenantId && row.OccurredAt < cutoff)
+                        .ExecuteDeleteAsync(cancellationToken),
+                    "webhookdelivery" => await db.WebhookDeliveries
+                        .Where(row => row.TenantId == tenantId && row.AttemptedAt < cutoff)
+                        .ExecuteDeleteAsync(cancellationToken),
+                    // Audit is accepted by the API but intentionally has no purge.
+                    _ => 0
+                };
+                if (deleted > 0)
+                {
+                    _logger.LogInformation(
+                        "Purged {Count} expired {EntityType} rows for tenant {TenantId}.",
+                        deleted, entityType, tenantId);
+                }
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(exception,
+                    "Retention purge for {EntityType} failed for tenant {TenantId}.",
+                    entityType, tenantId);
             }
         }
     }

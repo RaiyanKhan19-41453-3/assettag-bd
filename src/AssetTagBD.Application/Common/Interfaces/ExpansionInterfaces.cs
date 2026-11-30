@@ -1,4 +1,5 @@
 using AssetTagBD.Application.Common.Models;
+using AssetTagBD.Application.DTOs.Assets;
 using AssetTagBD.Domain.Entities;
 using AssetTagBD.Domain.Enums;
 
@@ -218,4 +219,56 @@ public interface IRepairRecordRepository : IRepository<RepairRecord>
 {
     Task<IReadOnlyList<RepairRecord>> GetForAssetAsync(
         Guid assetId, CancellationToken cancellationToken = default);
+}
+
+// --- Kiosk, bulk operations, privacy and commercial platform settings --------
+
+public interface IKioskTransactionRepository : IRepository<KioskTransaction>
+{
+    /// <summary>Read model with asset and user names resolved for the receipt list.</summary>
+    Task<IReadOnlyList<KioskTransaction>> GetWithDetailsAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Tracked read for the return workflow.</summary>
+    Task<KioskTransaction?> GetWithDetailsByIdAsync(
+        Guid id, CancellationToken cancellationToken = default);
+}
+
+public interface IDuplicateAssetRepository
+{
+    Task<IReadOnlyList<DuplicateGroupDto>> GetDuplicatesAsync(
+        CancellationToken cancellationToken = default);
+}
+
+public interface IRetentionPolicyRepository : IRepository<RetentionPolicy>
+{
+    Task<RetentionPolicy?> GetByEntityTypeAsync(
+        string entityType, CancellationToken cancellationToken = default);
+}
+
+public interface ITenantPlanRepository : IRepository<TenantPlan>
+{
+    /// <summary>No-tracking read; callers fall back to the Starter defaults when null.</summary>
+    Task<TenantPlan?> GetCurrentAsync(CancellationToken cancellationToken = default);
+}
+
+public interface ITenantBrandingRepository : IRepository<TenantBranding>
+{
+    Task<TenantBranding?> GetCurrentAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>Tenant-filtered reads used to assemble a personal-data export.</summary>
+public interface IPrivacyDataRepository
+{
+    Task<IReadOnlyList<Assignment>> GetAssignmentsForUserAsync(
+        Guid userId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<AssetRequest>> GetRequestsForUserAsync(
+        Guid userId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<AuditEntry>> GetAuditEntriesForUserAsync(
+        Guid userId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<AssetFile>> GetFilesForUserAsync(
+        Guid userId, CancellationToken cancellationToken = default);
 }
