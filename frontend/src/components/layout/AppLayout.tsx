@@ -66,6 +66,8 @@ const navItems: NavItem[] = [
   { to: '/custom-fields', labelKey: 'nav.customFields', icon: SlidersHorizontal, roles: ['SuperAdmin'] },
   { to: '/api-keys', labelKey: 'nav.apiKeys', icon: KeyRound, roles: ['SuperAdmin'] },
   { to: '/webhooks', labelKey: 'nav.webhooks', icon: Webhook, roles: ['SuperAdmin'] },
+  { to: '/escalations', labelKey: 'nav.escalations', icon: CalendarClock, roles: ['ITManager', 'SuperAdmin'] },
+  { to: '/hris-sync', labelKey: 'nav.hrisSync', icon: Users, roles: ['SuperAdmin'] },
   { to: '/security', labelKey: 'nav.security', icon: ShieldCheck, roles: ['SuperAdmin'] }
 ]
 

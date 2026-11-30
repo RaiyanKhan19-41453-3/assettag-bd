@@ -30,6 +30,8 @@ import {
   AssetStatusBadge,
   MaintenanceStatusBadge
 } from '../components/common/StatusBadge'
+import { RepairRecordsSection } from '../components/assets/RepairRecordsSection'
+import { WarrantyClaimsSection } from '../components/assets/WarrantyClaimsSection'
 import { categoryKey, statusKey } from '../constants'
 import { useAuth } from '../context/AuthContext'
 import {
@@ -49,15 +51,10 @@ import {
 import { useLocations } from '../hooks/useLocations'
 import { useVendors } from '../hooks/useVendors'
 import type { CustomFieldValues, TransferAssetRequest, UpdateAssetRequest } from '../types'
-import { formatDate, formatDateTime } from '../utils/format'
+import { formatDate, formatDateTime, formatMoney } from '../utils/format'
 
 function money(value?: number | null): string {
-  if (value === null || value === undefined) return '—'
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'BDT',
-    maximumFractionDigits: 2
-  }).format(value)
+  return formatMoney(value)
 }
 
 function customFieldEntries(values?: CustomFieldValues | null): Array<{ label: string; value: string }> {
@@ -362,6 +359,9 @@ export function AssetDetailPage() {
           )}
         </div>
       </div>
+
+      <WarrantyClaimsSection assetId={asset.id} vendors={vendors} canManage={canManage} />
+      <RepairRecordsSection assetId={asset.id} vendors={vendors} canManage={canManage} />
 
       <AssetFormModal
         open={editOpen}

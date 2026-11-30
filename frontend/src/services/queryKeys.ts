@@ -95,5 +95,29 @@ export const queryKeys = {
   twoFactor: {
     all: ['two-factor'] as const,
     status: () => ['two-factor', 'status'] as const
+  },
+  escalationPolicies: {
+    all: ['escalation-policies'] as const,
+    list: () => ['escalation-policies', 'list'] as const
+  },
+  delegations: {
+    all: ['delegations'] as const,
+    list: () => ['delegations', 'list'] as const
+  },
+  escalations: {
+    all: ['escalations'] as const,
+    list: () => ['escalations', 'list'] as const
+  },
+  hrisSync: {
+    all: ['hris-sync'] as const,
+    runs: () => ['hris-sync', 'runs'] as const
+  },
+  warrantyClaims: {
+    all: ['warranty-claims'] as const,
+    byAsset: (assetId: string) => ['warranty-claims', 'asset', assetId] as const
+  },
+  repairs: {
+    all: ['repair-records'] as const,
+    byAsset: (assetId: string) => ['repair-records', 'asset', assetId] as const
   }
 }

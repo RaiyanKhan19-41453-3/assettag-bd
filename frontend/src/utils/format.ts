@@ -21,3 +21,13 @@ export function formatDateTime(value?: string | null): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString(undefined, DATETIME_OPTIONS)
 }
+
+/** Amounts in this workspace are stored in BDT. */
+export function formatMoney(value?: number | null): string {
+  if (value === null || value === undefined) return '—'
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'BDT',
+    maximumFractionDigits: 2
+  }).format(value)
+}

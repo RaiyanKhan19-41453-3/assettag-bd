@@ -547,3 +547,134 @@ export interface TwoFactorEnrollResult {
 export interface TwoFactorVerifyRequest {
   code: string
 }
+
+/** SLA escalation policies, delegated approvers and raised escalation levels. */
+export type EscalationEntityType = 'Maintenance' | 'AssetRequest'
+export type EscalationLevel = 'Warning' | 'Breach'
+
+export interface EscalationPolicy {
+  id: string
+  name: string
+  entityType: EscalationEntityType | string
+  warningHours: number
+  breachHours: number
+  escalateToUserId: string
+  isActive: boolean
+}
+
+export interface CreateEscalationPolicyRequest {
+  name: string
+  entityType: EscalationEntityType
+  warningHours: number
+  breachHours: number
+  escalateToUserId: string
+  isActive?: boolean
+}
+
+export interface Delegation {
+  id: string
+  fromUserId: string
+  toUserId: string
+  startsAt: string
+  endsAt: string
+  reason?: string | null
+  isActive: boolean
+}
+
+export interface CreateDelegationRequest {
+  /** Optional on the API: omitted values default to the signed-in user. */
+  fromUserId?: string | null
+  toUserId: string
+  startsAt: string
+  endsAt: string
+  reason?: string | null
+  isActive?: boolean
+}
+
+export interface Escalation {
+  id: string
+  entityType: EscalationEntityType | string
+  entityId: string
+  level: EscalationLevel | string
+  notifiedUserId?: string | null
+  createdAt: string
+}
+
+/** HRIS user import payload and the run record returned by the integration. */
+export interface HrisSyncUserInput {
+  email: string
+  fullName: string
+  role?: UserRole | string
+  departmentName?: string | null
+  active?: boolean
+}
+
+export interface HrisSyncRequest {
+  users: HrisSyncUserInput[]
+  deactivateMissing?: boolean
+}
+
+export interface HrisSyncRun {
+  id: string
+  startedAt: string
+  finishedAt?: string | null
+  created: number
+  updated: number
+  deactivated: number
+  skipped: number
+  /** The API normally returns an array; a raw JSON string is tolerated. */
+  errors?: string[] | string | null
+  status: string
+}
+
+/** Vendor-related records kept alongside an asset. */
+export type WarrantyClaimStatus = 'Open' | 'Approved' | 'Rejected' | 'Resolved'
+export type RepairStatus = 'InRepair' | 'Returned' | 'Unrepairable'
+
+export interface WarrantyClaim {
+  id: string
+  assetId: string
+  vendorId?: string | null
+  claimNumber: string
+  claimDate: string
+  description: string
+  status: WarrantyClaimStatus | string
+  claimAmount?: number | null
+  resolution?: string | null
+  resolvedAt?: string | null
+}
+
+export interface CreateWarrantyClaimRequest {
+  vendorId?: string | null
+  claimNumber: string
+  claimDate: string
+  description: string
+  status?: WarrantyClaimStatus
+  claimAmount?: number | null
+  resolution?: string | null
+  resolvedAt?: string | null
+}
+
+export type UpdateWarrantyClaimRequest = Partial<CreateWarrantyClaimRequest>
+
+export interface RepairRecord {
+  id: string
+  assetId: string
+  vendorId?: string | null
+  description: string
+  sentDate: string
+  returnedDate?: string | null
+  cost?: number | null
+  status: RepairStatus | string
+}
+
+export interface CreateRepairRecordRequest {
+  vendorId?: string | null
+  description: string
+  sentDate: string
+  returnedDate?: string | null
+  cost?: number | null
+  status?: RepairStatus
+}
+
+export type UpdateRepairRecordRequest = Partial<CreateRepairRecordRequest>

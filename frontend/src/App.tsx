@@ -15,6 +15,8 @@ import { AssetsPage } from './pages/AssetsPage'
 import { CustomFieldsPage } from './pages/CustomFieldsPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { DepartmentsPage } from './pages/DepartmentsPage'
+import { EscalationsPage } from './pages/EscalationsPage'
+import { HrisSyncPage } from './pages/HrisSyncPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { LabelsPage } from './pages/LabelsPage'
 import { LocationsPage } from './pages/LocationsPage'
@@ -116,6 +118,7 @@ export default function App() {
             <Route path="/maintenance-calendar" element={<MaintenanceCalendarPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/scheduled-reports" element={<ScheduledReportsPage />} />
+            <Route path="/escalations" element={<EscalationsPage />} />
           </Route>
 
           <Route element={<ProtectedRoute allowedRoles={['SuperAdmin']} />}>
@@ -123,6 +126,7 @@ export default function App() {
             <Route path="/custom-fields" element={<CustomFieldsPage />} />
             <Route path="/api-keys" element={<ApiKeysPage />} />
             <Route path="/webhooks" element={<WebhooksPage />} />
+            <Route path="/hris-sync" element={<HrisSyncPage />} />
           </Route>
 
           <Route path="*" element={<NotFoundPage />} />
