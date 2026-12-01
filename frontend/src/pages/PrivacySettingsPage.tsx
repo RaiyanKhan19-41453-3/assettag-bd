@@ -15,7 +15,7 @@ import {
   useRetentionPolicies,
   useUpdateRetentionPolicy
 } from '../hooks/usePrivacy'
-import { useUsers } from '../hooks/useUsers'
+import { USER_SEARCH_MAX_USERS, useUserSearch } from '../hooks/useUsers'
 import type { RetentionPolicy } from '../types'
 
 const ENTITY_TYPES = ['Notification', 'Outbox', 'WebhookDelivery', 'Audit']
@@ -33,7 +33,13 @@ const emptyForm: PolicyForm = { entityType: 'Notification', retentionDays: 365, 
 
 export function PrivacySettingsPage() {
   const { t } = useTranslation()
-  const { data: users } = useUsers(undefined, true)
+  const {
+    users: pickerUsers,
+    allUsers,
+    searchTerm: userSearch,
+    setSearchTerm: setUserSearch,
+    truncated: usersTruncated
+  } = useUserSearch(undefined, true)
   const { data: policies, isLoading, isError, refetch } = useRetentionPolicies()
   const exportData = usePrivacyExport()
   const anonymize = useAnonymizeUser()
@@ -94,9 +100,11 @@ export function PrivacySettingsPage() {
     }
   }
 
-  const activeUsers = (users ?? []).filter((user) => user.isActive !== false)
-  const userPool = activeUsers.length > 0 ? activeUsers : (users ?? [])
-  const targetUser = userPool.find((user) => user.id === userId)
+  const activeUsers = pickerUsers.filter((user) => user.isActive !== false)
+  const userPool = activeUsers.length > 0 ? activeUsers : pickerUsers
+  // Look up the confirmation label in the full set: the search may hide a
+  // user that was selected before the filter changed.
+  const targetUser = allUsers.find((user) => user.id === userId)
 
   return (
     <div className="space-y-6">
@@ -145,7 +153,15 @@ export function PrivacySettingsPage() {
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t('privacy.anonymizeDescription')}</p>
           <div className="mt-4 space-y-4">
             <div>
-              <label className="label-field" htmlFor="privacy-user">{t('privacy.userLabel')}</label>
+              <label className="label-field" htmlFor="privacy-user-search">{t('common.search')}</label>
+              <input
+                id="privacy-user-search"
+                className="input-field"
+                placeholder={t('userPicker.search')}
+                value={userSearch}
+                onChange={(event) => { setUserSearch(event.target.value); setUserId('') }}
+              />
+              <label className="label-field mt-2" htmlFor="privacy-user">{t('privacy.userLabel')}</label>
               <select
                 id="privacy-user"
                 className="input-field"
@@ -157,6 +173,11 @@ export function PrivacySettingsPage() {
                   <option key={user.id} value={user.id}>{user.fullName} · {user.email}</option>
                 ))}
               </select>
+              {usersTruncated && (
+                <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                  {t('userPicker.capHint', { count: USER_SEARCH_MAX_USERS })}
+                </p>
+              )}
             </div>
             <button
               type="button"

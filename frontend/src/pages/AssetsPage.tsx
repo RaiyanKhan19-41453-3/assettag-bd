@@ -28,7 +28,7 @@ import { storeLabelTags } from '../hooks/useAssetsByTags'
 import { useDepartments } from '../hooks/useDepartments'
 import { useLocations } from '../hooks/useLocations'
 import { useDownloadReport } from '../hooks/useReports'
-import { useUsers } from '../hooks/useUsers'
+import { USER_SEARCH_MAX_USERS, useUserSearch } from '../hooks/useUsers'
 import { useVendors } from '../hooks/useVendors'
 import type {
   Asset,
@@ -96,7 +96,12 @@ export function AssetsPage() {
   const { data: locations } = useLocations()
   const { data: departments } = useDepartments()
   const { data: vendors } = useVendors()
-  const { data: users } = useUsers(undefined, true)
+  const {
+    users: assignableUsers,
+    searchTerm: userSearch,
+    setSearchTerm: setUserSearch,
+    truncated: usersTruncated
+  } = useUserSearch('Employee', true)
 
   const createMutation = useCreateAsset()
   const assignMutation = useAssignAsset()
@@ -186,7 +191,8 @@ export function AssetsPage() {
       await bulkAssign.mutateAsync({
         ids: selectedAssetIds(),
         assignedToUserId: bulkUserId,
-        dueDate: bulkDueDate ? new Date(`${bulkDueDate}T00:00:00`).toISOString() : null
+        // Send the date-only value; the API normalises date-only strings.
+        dueDate: bulkDueDate || null
       })
       setBulkMode(null)
       setSelectedIds(new Set())
@@ -567,13 +573,25 @@ export function AssetsPage() {
         ) : (
           <div className="space-y-4">
             <div>
-              <label className="label-field" htmlFor="bulk-user">{t('bulk.assignTo')} *</label>
-              <select id="bulk-user" className="input-field" value={bulkUserId} onChange={(event) => setBulkUserId(event.target.value)} required>
+              <label className="label-field" htmlFor="bulk-user-search">{t('common.search')}</label>
+              <input
+                id="bulk-user-search"
+                className="input-field"
+                placeholder={t('userPicker.search')}
+                value={userSearch}
+                onChange={(event) => { setUserSearch(event.target.value); setBulkUserId('') }}
+              />
+              <select id="bulk-user" className="input-field mt-2" value={bulkUserId} onChange={(event) => setBulkUserId(event.target.value)} required>
                 <option value="">{t('bulk.selectUser')}</option>
-                {(users ?? []).filter((user) => user.isActive !== false && user.role === 'Employee').map((user) => (
+                {assignableUsers.filter((user) => user.isActive !== false).map((user) => (
                   <option key={user.id} value={user.id}>{user.fullName} · {user.email}</option>
                 ))}
               </select>
+              {usersTruncated && (
+                <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                  {t('userPicker.capHint', { count: USER_SEARCH_MAX_USERS })}
+                </p>
+              )}
             </div>
             <div>
               <label className="label-field" htmlFor="bulk-due">{t('bulk.dueDate')} <span className="font-normal text-slate-400">({t('common.optional')})</span></label>

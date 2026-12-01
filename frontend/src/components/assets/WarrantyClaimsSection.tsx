@@ -15,6 +15,7 @@ import {
   useWarrantyClaims
 } from '../../hooks/useWarrantyClaims'
 import type { Vendor, WarrantyClaim, WarrantyClaimStatus } from '../../types'
+import { todayKey } from '../../utils/calendar'
 import { formatDate, formatMoney } from '../../utils/format'
 
 interface WarrantyClaimsSectionProps {
@@ -43,14 +44,10 @@ const statusStyles: Record<WarrantyClaimStatus, string> = {
   Resolved: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
 }
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10)
-}
-
 function emptyForm(): FormState {
   return {
     claimNumber: '',
-    claimDate: today(),
+    claimDate: todayKey(),
     vendorId: '',
     status: 'Open',
     claimAmount: '',

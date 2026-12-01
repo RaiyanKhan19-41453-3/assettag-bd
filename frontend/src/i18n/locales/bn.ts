@@ -316,6 +316,8 @@ export const bn: Translation = {
     photo: 'ছবি প্রমাণ',
     choosePhoto: 'ছবি তুলুন বা বেছে নিন',
     removePhoto: 'ছবি সরান',
+    photoTooLarge: 'ছবিটি অনেক বড়। ১.৫ MB-এর কম ছবি বেছে নিন।',
+    photoInvalidType: 'এই ছবির ধরন সমর্থিত নয়। PNG, JPEG, GIF, WebP, BMP বা AVIF ব্যবহার করুন।',
     notesPlaceholder: 'অবস্থা, আনুষাঙ্গিক বা অন্য মন্তব্য…',
     checkout: 'সম্পদ চেকআউট',
     checkingOut: 'চেকআউট হচ্ছে…',
@@ -331,6 +333,10 @@ export const bn: Translation = {
     receiptSubtitle: 'কর্মচারীর জন্য এই রশিদ প্রিন্ট বা সংরক্ষণ করুন।',
     transaction: 'লেনদেন',
     printReceipt: 'রশিদ প্রিন্ট'
+  },
+  userPicker: {
+    search: 'নাম বা ইমেইল দিয়ে ব্যবহারকারী খুঁজুন…',
+    capHint: 'প্রথম {{count}} জন ব্যবহারকারী দেখানো হচ্ছে। অন্য কাউকে খুঁজতে অনুসন্ধান সংকুচিত করুন।'
   },
   duplicates: {
     link: 'ডুপ্লিকেট',

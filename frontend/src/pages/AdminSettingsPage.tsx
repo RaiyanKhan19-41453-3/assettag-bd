@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { ImagePlus, Palette, RotateCcw, Save, Settings, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -11,16 +11,17 @@ import {
   useUpdateTenantPlan
 } from '../hooks/useAdminSettings'
 import { useAssets } from '../hooks/useAssets'
-import { useUsers } from '../hooks/useUsers'
+import { useUsersCount } from '../hooks/useUsers'
 import type { TenantBranding, TenantPlan } from '../types'
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 
 export function AdminSettingsPage() {
   const { t } = useTranslation()
-  const { data: plan } = useTenantPlan()
-  const { data: branding } = useTenantBranding()
-  const { data: users } = useUsers(undefined, true)
+  const { data: plan, isPlaceholderData: planPlaceholder } = useTenantPlan()
+  const { data: branding, isPlaceholderData: brandingPlaceholder } = useTenantBranding()
+  // The paged endpoint reports an exact total; /users is capped at 100 rows.
+  const usersCount = useUsersCount(true)
   const { data: assets } = useAssets({ pageSize: 1 })
   const savePlan = useUpdateTenantPlan()
   const saveBranding = useUpdateTenantBranding()
@@ -28,6 +29,16 @@ export function AdminSettingsPage() {
 
   const [planForm, setPlanForm] = useState<TenantPlan>(plan ?? DEFAULT_PLAN)
   const [brandingForm, setBrandingForm] = useState<TenantBranding>(branding ?? DEFAULT_BRANDING)
+
+  // The queries start with placeholder defaults. Never save those over the real
+  // tenant settings: replace the form as soon as fetched data is available.
+  useEffect(() => {
+    if (!planPlaceholder && plan) setPlanForm(plan)
+  }, [plan, planPlaceholder])
+
+  useEffect(() => {
+    if (!brandingPlaceholder && branding) setBrandingForm(branding)
+  }, [branding, brandingPlaceholder])
 
   const handleLogo = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -92,7 +103,7 @@ export function AdminSettingsPage() {
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{t('admin.usersUsed')}</p>
-            <p className="mt-1 text-lg font-bold text-slate-800 dark:text-slate-100">{users?.length ?? 0} / {planForm.maxUsers}</p>
+            <p className="mt-1 text-lg font-bold text-slate-800 dark:text-slate-100">{usersCount} / {planForm.maxUsers}</p>
           </div>
           <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{t('admin.assetsUsed')}</p>

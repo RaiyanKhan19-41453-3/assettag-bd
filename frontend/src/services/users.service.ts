@@ -1,5 +1,5 @@
 import { api } from './api'
-import type { User, UserRole } from '../types'
+import type { PagedResult, User, UserRole } from '../types'
 
 export const usersService = {
   list: async (role?: UserRole, includeInactive = false): Promise<User[]> =>
@@ -7,6 +7,19 @@ export const usersService = {
       params: {
         ...(role ? { role } : {}),
         ...(includeInactive ? { includeInactive: true } : {})
+      }
+    })).data,
+
+  /** The API caps pageSize at 100 but reports the exact totalCount. */
+  paged: async (
+    role: UserRole | undefined, includeInactive: boolean, pageNumber: number, pageSize = 100
+  ): Promise<PagedResult<User>> =>
+    (await api.get<PagedResult<User>>('/users/paged', {
+      params: {
+        ...(role ? { role } : {}),
+        includeInactive,
+        pageNumber,
+        pageSize
       }
     })).data,
 

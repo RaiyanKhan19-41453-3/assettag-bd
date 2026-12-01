@@ -6,6 +6,7 @@ import { queryKeys } from '../services/queryKeys'
 import type { TenantBranding, TenantPlan } from '../types'
 
 export const DEFAULT_PLAN: TenantPlan = {
+  id: '',
   planName: 'Starter',
   maxUsers: 25,
   maxAssets: 250,
@@ -14,6 +15,7 @@ export const DEFAULT_PLAN: TenantPlan = {
 }
 
 export const DEFAULT_BRANDING: TenantBranding = {
+  id: '',
   companyName: '',
   logoDataUrl: null,
   primaryColor: '#2563eb',

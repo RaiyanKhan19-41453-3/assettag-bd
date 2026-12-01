@@ -12,7 +12,11 @@ const ALLOWED_TAGS = new Set([
 const ALLOWED_ATTRIBUTES = new Set(['class', 'src', 'alt', 'width', 'height', 'colspan'])
 
 function isSafeImageSource(value: string): boolean {
-  return /^(https?:\/\/|\/|data:image\/(png|jpe?g|gif|webp|svg\+xml);)/i.test(value.trim())
+  const source = value.trim()
+  if (/^(https?:\/\/|\/)/i.test(source)) return true
+  // Match the photo-proof data URLs the kiosk receipt generator emits. SVG is
+  // deliberately excluded: it can carry scripts even inside an <img>.
+  return /^data:image\/(?:png|jpe?g|gif|webp|bmp|avif);base64,[a-z0-9+/=\s]+$/i.test(source)
 }
 
 export function sanitizePrintableHtml(html: string | null | undefined): string {

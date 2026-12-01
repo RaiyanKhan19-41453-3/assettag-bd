@@ -93,12 +93,31 @@
 
 .label-brand-logo { width: 28px; height: 28px; object-fit: contain; }
 
-/* A4 label sheet: 3 columns x ~8 rows. Hide the app chrome while printing. */
+/* A4 label sheet: 3 columns x ~8 rows. Hide the app chrome while printing and
+   show exactly one print region: the kiosk receipt wins when it is open,
+   otherwise the label sheet is printed. */
 @media print {
   @page { size: A4; margin: 10mm; }
 
+  .no-print { display: none !important; }
+
   body * { visibility: hidden !important; }
-  #print-area, #print-area *, #kiosk-receipt, #kiosk-receipt * { visibility: visible !important; }
+
+  /* Start from a clean slate so a stale region never shares the sheet. */
+  #print-area,
+  #kiosk-receipt { display: none !important; visibility: hidden !important; }
+
+  body:not(:has(#kiosk-receipt)) #print-area,
+  body:not(:has(#kiosk-receipt)) #print-area *,
+  body:has(#kiosk-receipt) #kiosk-receipt,
+  body:has(#kiosk-receipt) #kiosk-receipt * { visibility: visible !important; }
+
+  body:has(#kiosk-receipt) #kiosk-receipt {
+    display: block !important;
+    position: static;
+    width: 100%;
+    border: none;
+  }
 
   [role='dialog'] {
     position: static !important;
@@ -107,23 +126,15 @@
     box-shadow: none !important;
   }
 
-  #kiosk-receipt {
-    position: fixed;
-    left: 0;
-    top: 0;
-    width: 100%;
-    border: none;
-  }
-
   .label-brand-header { font-size: 13pt; margin-bottom: 2mm; }
   .label-brand-logo { width: 10mm; height: 10mm; }
 
-  #print-area {
+  body:not(:has(#kiosk-receipt)) #print-area {
+    display: grid !important;
     position: absolute;
     left: 0;
     top: 0;
     width: 100%;
-    display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 4mm;
   }

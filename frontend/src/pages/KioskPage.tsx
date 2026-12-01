@@ -13,6 +13,14 @@ import { formatDateTime } from '../utils/format'
 import { sanitizePrintableHtml } from '../utils/sanitizeHtml'
 import type { KioskCheckoutResult, KioskTransaction } from '../types'
 
+// Keep photo proof well below the backend's 4M-character data-url column limit.
+const MAX_PHOTO_BASE64_CHARS = Math.round(1.5 * 1024 * 1024)
+const ALLOWED_PHOTO_TYPES = new Set([
+  'image/png', 'image/jpeg', 'image/jpg', 'image/gif',
+  'image/webp', 'image/bmp', 'image/avif'
+])
+const PHOTO_ACCEPT = [...ALLOWED_PHOTO_TYPES].join(',')
+
 export function KioskPage() {
   const { t } = useTranslation()
   const { data: users } = useUsers('Employee', true)
@@ -25,6 +33,7 @@ export function KioskPage() {
   const [userId, setUserId] = useState('')
   const [employeeSearch, setEmployeeSearch] = useState('')
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null)
+  const [photoError, setPhotoError] = useState('')
   const [notes, setNotes] = useState('')
   const [receipt, setReceipt] = useState<KioskCheckoutResult | null>(null)
   const [returnTarget, setReturnTarget] = useState<KioskTransaction | null>(null)
@@ -40,22 +49,37 @@ export function KioskPage() {
 
   const handlePhoto = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
-    if (!file) return
-    const reader = new FileReader()
-    reader.onload = () => setPhotoDataUrl(typeof reader.result === 'string' ? reader.result : null)
-    reader.readAsDataURL(file)
     event.target.value = ''
+    if (!file) return
+    if (!ALLOWED_PHOTO_TYPES.has(file.type.toLowerCase())) {
+      setPhotoDataUrl(null)
+      setPhotoError(t('kiosk.photoInvalidType'))
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : ''
+      if (dataUrl.length > MAX_PHOTO_BASE64_CHARS) {
+        setPhotoDataUrl(null)
+        setPhotoError(t('kiosk.photoTooLarge'))
+        return
+      }
+      setPhotoError('')
+      setPhotoDataUrl(dataUrl || null)
+    }
+    reader.readAsDataURL(file)
   }
 
   const clearPhoto = () => {
     setPhotoDataUrl(null)
+    setPhotoError('')
     if (photoInputRef.current) photoInputRef.current.value = ''
   }
 
   const handleCheckout = async (event: FormEvent) => {
     event.preventDefault()
     const tag = assetTag.trim()
-    if (!tag || !userId) return
+    if (!tag || !userId || photoError) return
     try {
       const result = await checkout.mutateAsync({
         assetTag: tag,
@@ -138,7 +162,7 @@ export function KioskPage() {
               <input
                 ref={photoInputRef}
                 type="file"
-                accept="image/*"
+                accept={PHOTO_ACCEPT}
                 capture="environment"
                 className="hidden"
                 onChange={handlePhoto}
@@ -157,6 +181,7 @@ export function KioskPage() {
                   </>
                 )}
               </div>
+              {photoError && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{photoError}</p>}
             </div>
 
             <div>
@@ -173,7 +198,7 @@ export function KioskPage() {
             <button
               type="submit"
               className="btn-primary w-full py-4 text-lg"
-              disabled={checkout.isPending || !assetTag.trim() || !userId}
+              disabled={checkout.isPending || !assetTag.trim() || !userId || Boolean(photoError)}
             >
               <CheckCircle2 className="h-6 w-6" />
               {checkout.isPending ? t('kiosk.checkingOut') : t('kiosk.checkout')}

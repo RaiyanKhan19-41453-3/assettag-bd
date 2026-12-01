@@ -15,6 +15,7 @@ import {
   useUpdateRepair
 } from '../../hooks/useRepairs'
 import type { RepairRecord, RepairStatus, Vendor } from '../../types'
+import { todayKey } from '../../utils/calendar'
 import { formatDate, formatMoney } from '../../utils/format'
 
 interface RepairRecordsSectionProps {
@@ -40,14 +41,10 @@ const statusStyles: Record<RepairStatus, string> = {
   Unrepairable: 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300'
 }
 
-function today(): string {
-  return new Date().toISOString().slice(0, 10)
-}
-
 function emptyForm(): FormState {
   return {
     description: '',
-    sentDate: today(),
+    sentDate: todayKey(),
     returnedDate: '',
     vendorId: '',
     status: 'InRepair',

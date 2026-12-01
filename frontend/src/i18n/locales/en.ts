@@ -314,6 +314,8 @@ export const en = {
     photo: 'Photo proof',
     choosePhoto: 'Take or choose photo',
     removePhoto: 'Remove photo',
+    photoTooLarge: 'Photo is too large. Choose an image under 1.5 MB.',
+    photoInvalidType: 'Unsupported image type. Use PNG, JPEG, GIF, WebP, BMP or AVIF.',
     notesPlaceholder: 'Condition, accessories or other notes…',
     checkout: 'Check out asset',
     checkingOut: 'Checking out…',
@@ -329,6 +331,10 @@ export const en = {
     receiptSubtitle: 'Print or save this receipt for the employee.',
     transaction: 'Transaction',
     printReceipt: 'Print receipt'
+  },
+  userPicker: {
+    search: 'Search users by name or email…',
+    capHint: 'Showing the first {{count}} users. Narrow your search to find someone else.'
   },
   duplicates: {
     link: 'Duplicates',

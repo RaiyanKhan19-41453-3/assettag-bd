@@ -37,7 +37,9 @@ export const queryKeys = {
   users: {
     all: ['users'] as const,
     list: (role?: string, includeInactive = false) =>
-      ['users', 'list', role ?? 'all', includeInactive] as const
+      ['users', 'list', role ?? 'all', includeInactive] as const,
+    paged: (role?: string, includeInactive = false, pageNumber = 1, pageSize = 100) =>
+      ['users', 'paged', role ?? 'all', includeInactive, pageNumber, pageSize] as const
   },
   audit: {
     all: ['audit'] as const,

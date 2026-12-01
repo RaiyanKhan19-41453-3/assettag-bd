@@ -763,9 +763,10 @@ export interface CreateRetentionPolicyRequest {
 
 export type UpdateRetentionPolicyRequest = Partial<CreateRetentionPolicyRequest>
 
-/** Commercial plan limits and tenant branding (SuperAdmin). */
+/** Commercial plan limits and tenant branding (SuperAdmin).
+ *  The backend DTO always includes an Id (Guid.Empty when no row exists yet). */
 export interface TenantPlan {
-  id?: string
+  id: string
   planName: string
   maxUsers: number
   maxAssets: number
@@ -774,7 +775,7 @@ export interface TenantPlan {
 }
 
 export interface TenantBranding {
-  id?: string
+  id: string
   companyName: string
   logoDataUrl?: string | null
   primaryColor: string
