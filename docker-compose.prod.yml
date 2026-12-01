@@ -23,7 +23,7 @@ services:
       retries: 12
 
   minio:
-    image: ${MINIO_IMAGE:-minio/minio:latest}
+    image: ${MINIO_IMAGE:-bitnamilegacy/minio:latest}
     container_name: assettagbd-minio-prod
     user: "0:0"
     restart: unless-stopped
