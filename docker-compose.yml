@@ -19,7 +19,7 @@ services:
       start_period: 5s
 
   minio:
-    image: ${MINIO_IMAGE:-quay.io/minio/minio:latest}
+    image: ${MINIO_IMAGE:-minio/minio:latest}
     container_name: assettagbd-minio
     user: "0:0"
     restart: unless-stopped
