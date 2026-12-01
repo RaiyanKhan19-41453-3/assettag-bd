@@ -45,5 +45,11 @@ public sealed class MaintenanceLogConfiguration : IEntityTypeConfiguration<Maint
         builder.HasIndex(m => m.AssetId);
 
         builder.HasIndex(m => m.Status);
+
+        // Mirrors the raw-SQL migration; EF did not scaffold this from the original config.
+        builder.HasIndex(m => m.ScheduleId)
+            .IsUnique()
+            .HasDatabaseName("IX_MaintenanceLogs_ScheduleId_Active")
+            .HasFilter("\"ScheduleId\" IS NOT NULL AND \"Status\" <> 3");
     }
 }

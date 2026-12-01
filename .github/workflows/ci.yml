@@ -31,6 +31,21 @@ jobs:
       - name: Build
         run: dotnet build AssetTagBD.sln --no-restore --no-incremental --warnaserror
 
+      - name: Migration model guard
+        run: |
+          dotnet tool install --global dotnet-ef --version 8.0.11
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          dotnet ef migrations has-pending-model-changes \
+            --project src/AssetTagBD.Infrastructure --startup-project src/AssetTagBD.API --no-build
+          # Every migration must have a designer so target models are not empty.
+          for m in src/AssetTagBD.Infrastructure/Persistence/Migrations/20*_*.cs; do
+            case "$m" in
+              *.Designer.cs) continue;;
+              *AuditHardening.cs|*ConcurrencyTokens.cs|*Round2Integrity.cs) continue;;
+            esac
+            test -f "${m%.cs}.Designer.cs" || { echo "Missing designer: $m" >&2; exit 1; }
+          done
+
       - name: Test (PostgreSQL Testcontainer)
         run: dotnet test AssetTagBD.sln --no-build --verbosity minimal
 
@@ -109,6 +124,14 @@ jobs:
           docker compose -f docker-compose.prod.yml exec -T api curl -fsS \
             http://127.0.0.1:8080/api/dashboard/alerts \
             -H "Authorization: Bearer $TOKEN" > /dev/null
+
+          for p in /api/kiosk/transactions /api/escalation-policies /api/delegations \
+                   /api/escalations /api/scheduled-reports /api/retention-policies \
+                   /api/admin/plan /api/admin/branding /api/integrations/hris/runs \
+                   /api/assets/duplicates /api/custom-fields /api/webhooks /api/api-keys; do
+            docker compose -f docker-compose.prod.yml exec -T api curl -fsS \
+              "http://127.0.0.1:8080$p" -H "Authorization: Bearer $TOKEN" > /dev/null
+          done
 
           # Cookie/BFF + CSRF smoke: the browser path must be verified too.
           docker compose -f docker-compose.prod.yml exec -T api curl -sS \

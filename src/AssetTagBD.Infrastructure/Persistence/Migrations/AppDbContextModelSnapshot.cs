@@ -690,6 +690,9 @@ namespace AssetTagBD.Infrastructure.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<Guid>("EscalationPolicyId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Level")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -703,7 +706,7 @@ namespace AssetTagBD.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "EntityType", "EntityId", "Level")
+                    b.HasIndex("TenantId", "EntityType", "EntityId", "Level", "EscalationPolicyId")
                         .IsUnique();
 
                     b.ToTable("EscalationRecords", (string)null);
@@ -891,6 +894,11 @@ namespace AssetTagBD.Infrastructure.Persistence.Migrations
                     b.HasIndex("AssetId");
 
                     b.HasIndex("ReportedByUserId");
+
+                    b.HasIndex("ScheduleId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_MaintenanceLogs_ScheduleId_Active")
+                        .HasFilter("\"ScheduleId\" IS NOT NULL AND \"Status\" <> 3");
 
                     b.HasIndex("Status");
 

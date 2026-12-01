@@ -1,4 +1,6 @@
 # AssetTag BD — Feature Expansion Implementation Plan
+> **Historical document.** Superseded by `README.md` and the current code.
+
 
 Status: **implemented; hardening loop in progress**. This document is the contract for the implementation. It is deliberately
 specific: every feature below maps to concrete entities, endpoints, files and tests.

@@ -32,11 +32,9 @@ COUNTS=$(docker exec "$CONTAINER" psql -U "$USER_NAME" -d "$USER_NAME" -tAc \
   'select (select count(*) from "Users"), (select count(*) from "Assets"), (select count(*) from "__EFMigrationsHistory")')
 MIGRATED=$(echo "$COUNTS" | awk -F'|' '{gsub(/ /,"",$3); print $3}')
 EXPECTED=$(find src/AssetTagBD.Infrastructure/Persistence/Migrations -maxdepth 1 -name '20*_*.cs' ! -name '*.Designer.cs' | wc -l | tr -d ' ')
-if [[ -n "${EXPECTED_MIGRATIONS:-}" && "${MIGRATED:-0}" -lt "$EXPECTED_MIGRATIONS" ]]; then
-  echo "Restore drill FAILED: dump has $MIGRATED migrations but $EXPECTED_MIGRATIONS are required." >&2
+REQUIRED="${EXPECTED_MIGRATIONS:-$EXPECTED}"
+if [[ "${MIGRATED:-0}" -lt "$REQUIRED" ]]; then
+  echo "Restore drill FAILED: dump has $MIGRATED migrations but $REQUIRED are required." >&2
   exit 1
-fi
-if [[ "${MIGRATED:-0}" -lt "$EXPECTED" ]]; then
-  echo "Note: dump has $MIGRATED migrations; current code has $EXPECTED (startup will apply the rest)." >&2
 fi
 echo "Restore drill OK ($FILE): users/assets/migrations = $COUNTS"

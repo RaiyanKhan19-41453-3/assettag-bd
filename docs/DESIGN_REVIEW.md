@@ -1,4 +1,6 @@
 # Design review — what breaks when the roadmap is added blindly
+> **Historical document.** Superseded by `README.md` and the current code.
+
 
 This is the hostile review that drove the foundation work in `IMPLEMENTATION_PLAN.md`.
 It is kept as a record of *why* those fixes came first.

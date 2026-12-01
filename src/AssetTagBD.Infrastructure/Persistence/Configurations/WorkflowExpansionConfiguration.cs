@@ -35,7 +35,7 @@ public sealed class EscalationRecordConfiguration : IEntityTypeConfiguration<Esc
         b.ToTable("EscalationRecords");
         b.Property(x => x.EntityType).IsRequired().HasMaxLength(50);
         b.Property(x => x.Level).IsRequired().HasMaxLength(20);
-        b.HasIndex(x => new { x.TenantId, x.EntityType, x.EntityId, x.Level }).IsUnique();
+        b.HasIndex(x => new { x.TenantId, x.EntityType, x.EntityId, x.Level, x.EscalationPolicyId }).IsUnique();
     }
 }
 
