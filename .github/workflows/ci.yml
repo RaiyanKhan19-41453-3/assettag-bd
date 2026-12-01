@@ -84,6 +84,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build all images
+        env:
+          JWT_SECRET: ci-build-only-jwt-secret-at-least-32-characters-long
         run: docker compose build
 
       - name: Validate production compose + Caddy config

@@ -36,7 +36,7 @@ The extra features in `docs/IMPLEMENTATION_PLAN.md` are implemented on top of th
 - **Locations, departments and vendors** — first-class tenant-owned records with unique names, linked from assets and users, and filterable in the register.
 - **Notifications & reminders** — an inbox with unread badge plus a tenant-aware background worker that raises assignment-due, warranty-expiry and overdue-maintenance alerts.
 - **Cost, vendor and depreciation data** — decimal purchase cost, useful life and derived book value on the dashboard; Bengali locale formatting is available in the SPA.
-- **Photos & documents** — streaming per-asset uploads scanned by ClamAV and stored in MinIO with pre-signed downloads; no file-size cap.
+- **Photos & documents** — streaming per-asset uploads scanned by ClamAV and stored in MinIO with pre-signed downloads; no application/proxy upload size cap is configured (Kestrel/FormOptions unlimited, Nginx `client_max_body_size 0`).
 - **Reports** — XLSX/CSV exports of assets, audit history and individual campaigns via ClosedXML.
 - **Workflows** — asset request/approval, atomic transfer (close old assignment + open new one in one transaction), disposal with reason and SuperAdmin gate, and preventive maintenance schedules with generated tickets.
 - **Handover evidence** — due dates and a canvas-captured signature on assignments, with signature payloads excluded from the audit log.
@@ -154,7 +154,7 @@ Integration tests run against real PostgreSQL Testcontainers, so Docker must be 
 dotnet test AssetTagBD.sln
 ```
 
-The 96 tests cover tenant isolation, company sign-up, invite-only registration, assignments, maintenance, import, pagination, token rotation/revocation, and an HTTP pipeline suite using `WebApplicationFactory` for auth status codes, role gates and cross-tenant 404s. CI runs the backend build + tests, a NuGet vulnerability audit, frontend lint/typecheck/build and `npm audit`, Docker image builds, Caddy config validation and a production-stack auth smoke test on every push and PR.
+The 96 tests cover tenant isolation, company sign-up, invite-only registration, assignments, maintenance, import, pagination, token rotation/revocation, and an HTTP pipeline suite using `WebApplicationFactory` for auth status codes, role gates and cross-tenant 404s. CI (`.github/workflows/ci.yml`) runs on pushes/PRs to `main`/`master`: backend restore, NuGet vulnerability audit, build with `--warnaserror`, EF migration model/designer guard, and integration tests (PostgreSQL Testcontainer); frontend `npm ci`, `npm audit --audit-level=moderate`, lint (`oxlint`), and build (`tsc -b && vite build`); Docker image builds, production compose + Caddy config validation, and a production-stack smoke test (health, auth, dashboard/notifications/alerts, selected protected endpoints, and cookie/BFF + CSRF checks).
 
 ## Production deployment
 
@@ -210,15 +210,21 @@ Restore stops the API, recreates a clean schema and restores with `--single-tran
 
 Runtime settings can be overridden with environment variables (see `.env.example`): `ConnectionStrings__DefaultConnection`, `Jwt__*`, `Seed__*`, `Auth__ExposeResetTokenInResponse`, `Email__Smtp__*`, `Cors__AllowedOrigins__*`.
 
-## Remaining work
+## Production readiness
 
-The earlier known limits have been addressed:
+### Addressed in code
 
-- **Attachments** now stream to MinIO (S3-compatible) with tenant-scoped keys, pre-signed download URLs and ClamAV scanning. There is no upload byte cap; the legacy inline `bytea` column is migrated at startup. Images are configurable via `MINIO_IMAGE` / `CLAMAV_IMAGE`.
-- **Auth** uses HttpOnly SameSite cookies with double-submit CSRF instead of `localStorage`; Bearer clients still work. JWTs carry a `kid` and validate against current + previous secrets, and a generic OIDC provider is implemented behind `Sso:Enabled`.
-- **Email** has a generic `IEmailSender.SendAsync` plus single-use verification tokens; the logging sender still refuses to run in production without SMTP.
-- **Observability** ships Prometheus + Alertmanager in the production compose, with the corrected readiness alert. Alertmanager's default receiver is a no-op until you configure a real route.
-- **Backups** have `scripts/backup-offsite.sh` (S3/MinIO copy) and `scripts/restore-drill.sh` (restore into a throwaway database and verify counts).
-- **UX** has a real month-grid maintenance calendar, public privacy/terms pages and an optional live-demo link (`VITE_DEMO_URL`).
+- **Attachments** — Stream to MinIO (S3-compatible) with tenant-scoped keys, pre-signed download URLs, and ClamAV scanning. No application/proxy upload size cap is configured (Kestrel/FormOptions unlimited, Nginx `client_max_body_size 0`); the legacy inline `bytea` column is migrated at startup. Images are configurable via `MINIO_IMAGE` / `CLAMAV_IMAGE`.
+- **Auth** — HttpOnly SameSite cookies with double-submit CSRF for the SPA; Bearer clients still work. JWTs carry a `kid` and validate against current + previous secrets. Generic OIDC is implemented behind `Sso:Enabled`.
+- **Email** — Generic `IEmailSender.SendAsync` plus single-use verification tokens. Email verification state is stored in `Users.EmailVerified` and surfaced in the Team UI. The logging sender refuses to run in production without SMTP.
+- **Observability** — Prometheus + Alertmanager ship in the production compose, including the corrected readiness alert. The default Alertmanager receiver is a deliberate no-op until configured.
+- **Backups** — `scripts/backup-offsite.sh` copies verified DB dumps off-site; `scripts/restore-drill.sh` restores into a throwaway database and verifies counts.
+- **UX** — Real month-grid maintenance calendar, public privacy/terms pages, and optional live-demo link (`VITE_DEMO_URL`).
 
-Remaining operator work before selling to real clients: configure a real SMTP provider and an off-site bucket, point OIDC at your identity provider, add a real Alertmanager receiver, schedule the backup/restore scripts with your cron scheduler, and supply a live demo URL. Email verification is stored in `Users.EmailVerified` and surfaced in the Team UI. Before launch, also configure a real Alertmanager receiver — the shipped config is a deliberate no-op and alerts are otherwise discarded.
+### Before production launch (operator checklist)
+
+- Configure a real SMTP provider and verify email delivery/verification flows.
+- Configure an off-site backup bucket and schedule `backup.sh` / `backup-offsite.sh` / `restore-drill.sh`.
+- Point OIDC at your identity provider if SSO is required.
+- Configure a real Alertmanager receiver; the shipped config discards alerts by default.
+- Set strong secrets, DNS/TLS (`DOMAIN`, `objects.DOMAIN`), and a live demo URL (`VITE_DEMO_URL`) if needed.
