@@ -85,6 +85,12 @@ public sealed class AssignAssetCommandHandler : IRequestHandler<AssignAssetComma
                 AppErrors.Conflict("Assets can only be assigned to employees."));
         }
 
+        if (!assignee.IsActive)
+        {
+            return Result.Failure<AssignmentDto>(
+                AppErrors.Conflict("An inactive user cannot be assigned an asset."));
+        }
+
         var assigner = await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken);
         if (assigner is null)
         {

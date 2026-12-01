@@ -33,6 +33,8 @@ public sealed record CreateWarrantyClaimCommand(
     string? Resolution,
     DateTime? ResolvedAt) : IRequest<Result<WarrantyClaimDto>>;
 
+/// <summary>VendorId = null alone means "leave unchanged" for partial updates.
+/// Set ClearVendor = true to explicitly clear the vendor of a warranty claim.</summary>
 public sealed record UpdateWarrantyClaimCommand(
     Guid Id,
     Guid AssetId,
@@ -43,7 +45,8 @@ public sealed record UpdateWarrantyClaimCommand(
     string? Status = null,
     decimal? ClaimAmount = null,
     string? Resolution = null,
-    DateTime? ResolvedAt = null) : IRequest<Result<WarrantyClaimDto>>;
+    DateTime? ResolvedAt = null,
+    bool ClearVendor = false) : IRequest<Result<WarrantyClaimDto>>;
 
 public sealed record DeleteWarrantyClaimCommand(Guid AssetId, Guid Id) : IRequest<Result<bool>>;
 
@@ -223,7 +226,11 @@ public sealed class UpdateWarrantyClaimCommandHandler
             }
             claim.ClaimNumber = number;
         }
-        if (request.VendorId.HasValue)
+        if (request.ClearVendor)
+        {
+            claim.VendorId = null;
+        }
+        else if (request.VendorId.HasValue)
         {
             if (await _vendors.GetByIdAsync(request.VendorId.Value, cancellationToken) is null)
             {

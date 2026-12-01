@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using AssetTagBD.Application.Common.Interfaces;
 using AssetTagBD.Application.Common.Models;
 using AssetTagBD.Application.DTOs.Kiosk;
@@ -18,13 +19,30 @@ public sealed record CheckoutKioskAssetCommand(
     string? PhotoDataUrl = null,
     string? Notes = null) : IRequest<Result<KioskCheckoutResultDto>>;
 
+internal static class KioskPhoto
+{
+    private static readonly Regex DataUrlPattern = new(
+        @"^data:image/(png|jpeg|gif|webp);base64,",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    internal const int MaxDataUrlLength = 2_000_000;
+
+    internal static bool IsValid(string? dataUrl) =>
+        !string.IsNullOrWhiteSpace(dataUrl) &&
+        dataUrl.Length <= MaxDataUrlLength &&
+        DataUrlPattern.IsMatch(dataUrl);
+}
+
 public sealed class CheckoutKioskAssetCommandValidator : AbstractValidator<CheckoutKioskAssetCommand>
 {
     public CheckoutKioskAssetCommandValidator()
     {
         RuleFor(x => x.AssetTag).NotEmpty().MaximumLength(100);
         RuleFor(x => x.UserId).NotEmpty();
-        RuleFor(x => x.PhotoDataUrl).MaximumLength(4_000_000);
+        RuleFor(x => x.PhotoDataUrl)
+            .Must(value => string.IsNullOrWhiteSpace(value) || KioskPhoto.IsValid(value))
+            .WithMessage("PhotoDataUrl must be a data:image/(png|jpeg|gif|webp);base64, URL.")
+            .MaximumLength(KioskPhoto.MaxDataUrlLength);
         RuleFor(x => x.Notes).MaximumLength(1000);
     }
 }
@@ -77,6 +95,13 @@ public sealed class CheckoutKioskAssetCommandHandler
                 AppErrors.Unauthorized("Authentication is required."));
         }
 
+        if (!string.IsNullOrWhiteSpace(request.PhotoDataUrl) &&
+            !KioskPhoto.IsValid(request.PhotoDataUrl))
+        {
+            return Result.Failure<KioskCheckoutResultDto>(AppErrors.BadRequest(
+                "PhotoDataUrl must be a data:image/(png|jpeg|gif|webp);base64, URL of at most 2,000,000 characters."));
+        }
+
         var tag = request.AssetTag.Trim().ToUpperInvariant();
         var scanned = await _assets.GetByTagAsync(tag, cancellationToken);
         if (scanned is null)
@@ -110,6 +135,11 @@ public sealed class CheckoutKioskAssetCommandHandler
             return Result.Failure<KioskCheckoutResultDto>(AppErrors.NotFound("User", request.UserId));
         }
 
+        if (user.Role != AssetTagBD.Domain.Enums.UserRole.Employee)
+        {
+            return Result.Failure<KioskCheckoutResultDto>(AppErrors.Conflict(
+                "Assets can only be assigned to employees."));
+        }
         if (!user.IsActive)
         {
             return Result.Failure<KioskCheckoutResultDto>(
@@ -177,8 +207,7 @@ public sealed class CheckoutKioskAssetCommandHandler
     {
         static string Encode(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
 
-        var photo = photoDataUrl is not null &&
-                    photoDataUrl.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)
+        var photo = KioskPhoto.IsValid(photoDataUrl)
             ? $"<img src=\"{Encode(photoDataUrl)}\" alt=\"Photo proof\" width=\"200\" />"
             : string.Empty;
         var noteRow = string.IsNullOrWhiteSpace(notes)
@@ -296,19 +325,43 @@ public sealed class ReturnKioskAssetCommandHandler
         }
 
         var asset = await _assets.GetByIdAsync(transaction.AssetId, cancellationToken);
+        if (asset is null)
+        {
+            return Result.Failure<KioskTransactionDto>(
+                AppErrors.NotFound("Asset", transaction.AssetId));
+        }
+
         var now = DateTime.UtcNow;
         var work = await _unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
-            var active = await _assignments.GetActiveByAssetIdAsync(transaction.AssetId, cancellationToken);
-            if (active is not null)
+            if (asset is not null && asset.Status == AssetStatus.Disposed)
             {
-                if (asset is not null && asset.Status == AssetStatus.Disposed)
-                {
-                    return Result.Failure<KioskTransactionDto>(
-                        AppErrors.Conflict("A disposed asset cannot be returned."));
-                }
+                return Result.Failure<KioskTransactionDto>(
+                    AppErrors.Conflict("A disposed asset cannot be returned."));
+            }
 
+            var active = await _assignments.GetActiveByAssetIdAsync(transaction.AssetId, cancellationToken);
+            if (active is null)
+            {
+                return Result.Failure<KioskTransactionDto>(
+                    AppErrors.Conflict("The assignment for this kiosk checkout is already closed."));
+            }
+            if (active.AssignedToUserId != transaction.UserId)
+            {
+                return Result.Failure<KioskTransactionDto>(
+                    AppErrors.Conflict("The asset was reassigned after kiosk checkout."));
+            }
+            // Strengthen linkage without a schema change: the kiosk-created
+            // assignment carries the same operator and timestamp as the transaction.
+            var assignedAtDelta = (active.AssignedDate - transaction.CheckedOutAt).Duration();
+            if (active.AssignedByUserId != transaction.OperatorUserId ||
+                assignedAtDelta > TimeSpan.FromSeconds(2))
+            {
+                return Result.Failure<KioskTransactionDto>(
+                    AppErrors.Conflict("The active assignment does not match this kiosk checkout."));
+            }
+            {
                 active.ReturnedDate = now;
                 _assignments.Update(active);
 

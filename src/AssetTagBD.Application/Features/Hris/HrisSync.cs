@@ -3,6 +3,7 @@ using System.Text.Json;
 using AssetTagBD.Application.Common.Interfaces;
 using AssetTagBD.Application.Common.Models;
 using AssetTagBD.Application.DTOs.Hris;
+using AssetTagBD.Application.Features.Platform;
 using AssetTagBD.Domain.Entities;
 using AssetTagBD.Domain.Enums;
 using FluentValidation;
@@ -22,6 +23,8 @@ public sealed class HrisSyncCommandValidator : AbstractValidator<HrisSyncCommand
     {
         RuleFor(x => x.Users).NotNull().Must(x => x.Length <= 1000)
             .WithMessage("An HRIS sync accepts at most 1000 rows.");
+        RuleFor(x => x.Users).Must(users => users is null || users.All(row => row is not null))
+            .WithMessage("Users[] cannot contain null rows.");
     }
 }
 
@@ -51,6 +54,7 @@ public sealed class HrisSyncCommandHandler
     private readonly IPasswordHasher _passwordHasher;
     private readonly ICurrentUserService _currentUser;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IServiceProvider _services;
 
     public HrisSyncCommandHandler(
         IHrisSyncRunRepository runs,
@@ -58,7 +62,8 @@ public sealed class HrisSyncCommandHandler
         IDepartmentRepository departments,
         IPasswordHasher passwordHasher,
         ICurrentUserService currentUser,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IServiceProvider services)
     {
         _runs = runs;
         _users = users;
@@ -66,6 +71,7 @@ public sealed class HrisSyncCommandHandler
         _passwordHasher = passwordHasher;
         _currentUser = currentUser;
         _unitOfWork = unitOfWork;
+        _services = services;
     }
 
     public async Task<Result<HrisSyncResultDto>> Handle(
@@ -94,6 +100,8 @@ public sealed class HrisSyncCommandHandler
         var processedEmails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var tenantUsers = (await _users.GetAllAsync(cancellationToken)).ToList();
         var departments = (await _departments.GetAllAsync(cancellationToken)).ToList();
+        var (maxUsers, _) = await PlanLimits.ResolveAsync(_services, cancellationToken);
+        var activeUsers = tenantUsers.Count(x => x.IsActive);
         var created = 0;
         var updated = 0;
         var deactivated = 0;
@@ -103,6 +111,13 @@ public sealed class HrisSyncCommandHandler
         {
             var row = request.Users[index];
             var label = $"Row {index + 1}";
+            if (row is null)
+            {
+                skipped++;
+                AddError(errors, $"{label}: null row was skipped.");
+                continue;
+            }
+
             var email = row.Email?.Trim().ToLowerInvariant();
 
             if (string.IsNullOrWhiteSpace(email) || email.Length > 256 ||
@@ -180,20 +195,31 @@ public sealed class HrisSyncCommandHandler
                     continue;
                 }
 
+                var isActive = row.Active ?? true;
+                // Quota is counted against active users, matching reactivation.
+                if (isActive && activeUsers >= maxUsers)
+                {
+                    skipped++;
+                    AddError(errors, $"{label}: plan limit of {maxUsers} active users reached.");
+                    continue;
+                }
+
                 var user = new User
                 {
                     TenantId = tenantId,
                     Email = email,
                     FullName = fullName,
                     Role = role ?? UserRole.Employee,
-                    Department = string.IsNullOrWhiteSpace(row.DepartmentName) ? null : row.DepartmentName.Trim(),
+                    // Users.Department is capped at 150 characters.
+                    Department = TruncateDepartment(row.DepartmentName),
                     DepartmentId = departmentId,
                     PasswordHash = _passwordHasher.Hash(GeneratePassword()),
-                    IsActive = row.Active ?? true,
+                    IsActive = isActive,
                     CreatedAt = now
                 };
                 await _users.AddAsync(user, cancellationToken);
                 tenantUsers.Add(user);
+                if (isActive) activeUsers++;
                 created++;
                 continue;
             }
@@ -206,11 +232,20 @@ public sealed class HrisSyncCommandHandler
                 continue;
             }
 
+            // Reactivating an inactive account consumes the same quota as a new hire.
+            if (row.Active.HasValue && row.Active.Value && !tracked.IsActive &&
+                activeUsers >= maxUsers)
+            {
+                skipped++;
+                AddError(errors, $"{label}: plan limit of {maxUsers} active users reached.");
+                continue;
+            }
+
             tracked.FullName = fullName;
             if (departmentId.HasValue) tracked.DepartmentId = departmentId;
             if (!string.IsNullOrWhiteSpace(row.DepartmentName))
             {
-                tracked.Department = row.DepartmentName.Trim();
+                tracked.Department = TruncateDepartment(row.DepartmentName);
             }
             // Never create or promote a SuperAdmin through this integration, and
             // never demote an existing one either.
@@ -236,6 +271,7 @@ public sealed class HrisSyncCommandHandler
                     tracked.DeactivatedAt = now;
                     tracked.TokenVersion++;
                     MarkInactive(tenantUsers, tracked.Id);
+                    activeUsers--;
                     deactivated++;
                 }
             }
@@ -244,6 +280,7 @@ public sealed class HrisSyncCommandHandler
                 tracked.IsActive = true;
                 tracked.DeactivatedAt = null;
                 tracked.TokenVersion++;
+                activeUsers++;
             }
 
             _users.Update(tracked);
@@ -266,6 +303,7 @@ public sealed class HrisSyncCommandHandler
                 tracked.TokenVersion++;
                 _users.Update(tracked);
                 MarkInactive(tenantUsers, tracked.Id);
+                activeUsers--;
                 deactivated++;
             }
         }
@@ -297,22 +335,32 @@ public sealed class HrisSyncCommandHandler
     private static void AddError(List<string> errors, string message) =>
         errors.Add(message.Length <= 400 ? message : message[..400]);
 
+    /// <summary>Users.Department is limited to 150 characters by the schema.</summary>
+    private static string? TruncateDepartment(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var trimmed = value.Trim();
+        return trimmed.Length <= 150 ? trimmed : trimmed[..150];
+    }
+
+    /// <summary>ErrorsJson is a varchar(4000) column. Keep the oldest errors and
+    /// drop the newest ones (with a summary) until the serialized JSON fits.</summary>
     private static string? SerializeErrors(IReadOnlyList<string> errors)
     {
         if (errors.Count == 0) return null;
 
-        var kept = new List<string>();
-        foreach (var error in errors)
+        var kept = new List<string>(errors);
+        while (kept.Count > 0)
         {
-            var candidate = new List<string>(kept) { error };
-            if (JsonSerializer.Serialize(candidate).Length > 4000)
-            {
-                var remaining = errors.Count - kept.Count;
-                candidate.Add($"... {remaining} more error(s) truncated.");
-                return JsonSerializer.Serialize(candidate);
-            }
-            kept.Add(error);
+            var candidate = new List<string>(kept);
+            var omitted = errors.Count - kept.Count;
+            if (omitted > 0) candidate.Add($"... {omitted} more error(s) truncated.");
+            var json = JsonSerializer.Serialize(candidate);
+            if (json.Length <= 4000) return json;
+            kept.RemoveAt(kept.Count - 1);
         }
-        return JsonSerializer.Serialize(kept);
+
+        const string fallback = "[\"Error details truncated.\"]";
+        return fallback;
     }
 }

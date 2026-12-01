@@ -44,6 +44,12 @@ public sealed class DeleteAssetCommandHandler : IRequestHandler<DeleteAssetComma
             return Result.Failure<bool>(AppErrors.NotFound("Asset", request.Id));
         }
 
+        if (asset.Status == AssetStatus.Disposed)
+        {
+            return Result.Failure<bool>(AppErrors.Conflict(
+                "A disposed asset cannot be deleted; use the dispose workflow."));
+        }
+
         var activeAssignment = await _assignments.GetActiveByAssetIdAsync(asset.Id, cancellationToken);
         if (activeAssignment is not null)
         {

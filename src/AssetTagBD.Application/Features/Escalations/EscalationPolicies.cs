@@ -45,7 +45,9 @@ public sealed class CreateEscalationPolicyCommandValidator
             .Must(EscalationTypes.IsValid)
             .WithMessage("EntityType must be Maintenance or AssetRequest.");
         RuleFor(x => x.WarningHours).InclusiveBetween(0, 8760);
-        RuleFor(x => x.BreachHours).InclusiveBetween(1, 8760);
+        RuleFor(x => x.BreachHours).InclusiveBetween(1, 8760)
+            .GreaterThan(x => x.WarningHours)
+            .WithMessage("BreachHours must be greater than WarningHours.");
         RuleFor(x => x.EscalateToUserId).NotEmpty();
     }
 }
@@ -101,6 +103,12 @@ public sealed class CreateEscalationPolicyCommandHandler
         {
             return Result.Failure<EscalationPolicyDto>(
                 AppErrors.Unauthorized("An active tenant is required."));
+        }
+
+        if (request.BreachHours <= request.WarningHours)
+        {
+            return Result.Failure<EscalationPolicyDto>(AppErrors.BadRequest(
+                "BreachHours must be greater than WarningHours."));
         }
 
         if (await _users.GetByIdAsync(request.EscalateToUserId, cancellationToken) is null)

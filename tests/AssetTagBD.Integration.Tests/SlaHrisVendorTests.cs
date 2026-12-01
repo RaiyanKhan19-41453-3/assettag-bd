@@ -1,5 +1,6 @@
 using AssetTagBD.Application.DTOs.Hris;
 using AssetTagBD.Application.Features.Assets;
+using AssetTagBD.Application.Features.Auth;
 using AssetTagBD.Application.Features.Escalations;
 using AssetTagBD.Application.Features.Hris;
 using AssetTagBD.Application.Features.VendorServices;
@@ -29,8 +30,13 @@ public sealed class SlaHrisVendorTests : IntegrationTestBase
             "Maintenance SLA", "Maintenance", 24, 72, admin));
         Assert.True(policy.IsSuccess, policy.Error.Message);
 
+        var delegateEmail = $"delegate-{Guid.NewGuid():N}@test.local";
+        var delegateUser = await Send(new RegisterCommand(
+            "Delegate User", delegateEmail, "Employee@123", UserRole.Employee, "HR"));
+        Assert.True(delegateUser.IsSuccess, delegateUser.Error.Message);
+
         var delegation = await Send(new CreateDelegationCommand(
-            admin, admin, DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddHours(1), "testing"));
+            admin, delegateUser.Value!.Id, DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddHours(1), "testing"));
         Assert.True(delegation.IsSuccess, delegation.Error.Message);
 
         var policies = await Send(new GetEscalationPoliciesQuery());

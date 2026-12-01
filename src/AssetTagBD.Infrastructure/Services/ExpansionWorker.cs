@@ -76,14 +76,24 @@ public sealed class ExpansionWorker : BackgroundService
             {
                 using var scope = _scopeFactory.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                try
+                // Each sweep is isolated: one failing query must not suppress the others.
+                foreach (var sweep in new Func<Task>[]
                 {
-                    await PurgeExpiredDataAsync(db, tenantId, cancellationToken);
-                    await GenerateRemindersAsync(db, tenantId, cancellationToken);
-                    await GenerateRecurringTicketsAsync(db, cancellationToken);
-                    await EvaluateEscalationsAsync(db, tenantId, cancellationToken);
+                    () => PurgeExpiredDataAsync(db, tenantId, cancellationToken),
+                    () => GenerateRemindersAsync(db, tenantId, cancellationToken),
+                    () => GenerateRecurringTicketsAsync(db, cancellationToken),
+                    () => EvaluateEscalationsAsync(db, tenantId, cancellationToken)
+                })
+                {
+                    try
+                    {
+                        await sweep();
+                    }
+                    catch (Exception exception)
+                    {
+                        _logger.LogError(exception, "Tenant sweep failed for {TenantId}.", tenantId);
+                    }
                 }
-                finally
                 {
                     // A failed reminder/ticket sweep must never suppress scheduled
                     // reports or webhook delivery.
@@ -132,15 +142,21 @@ public sealed class ExpansionWorker : BackgroundService
             .Where(policy => policy.IsActive)
             .ToListAsync(cancellationToken);
 
-        var rules = policies.Count == 0
-            ? new[] { ("notification", 365), ("outbox", 365), ("webhookdelivery", 365) }
-            : policies
-                .Where(policy =>
-                    string.Equals(policy.EntityType.Trim(), "Notification", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(policy.EntityType.Trim(), "Outbox", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(policy.EntityType.Trim(), "WebhookDelivery", StringComparison.OrdinalIgnoreCase))
-                .Select(policy => (policy.EntityType.Trim().ToLowerInvariant(), policy.RetentionDays))
-                .ToArray();
+        // Defaults apply per type even when an unrelated (e.g. Audit) policy exists.
+        var rules = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["notification"] = 365,
+            ["outbox"] = 365,
+            ["webhookdelivery"] = 365
+        };
+        foreach (var policy in policies)
+        {
+            var key = policy.EntityType.Trim();
+            if (rules.ContainsKey(key))
+            {
+                rules[key] = Math.Max(1, policy.RetentionDays);
+            }
+        }
 
         var now = DateTime.UtcNow;
         foreach (var (entityType, retentionDays) in rules)
@@ -154,7 +170,8 @@ public sealed class ExpansionWorker : BackgroundService
                         .Where(row => row.TenantId == tenantId && row.CreatedAt < cutoff)
                         .ExecuteDeleteAsync(cancellationToken),
                     "outbox" => await db.OutboxMessages
-                        .Where(row => row.TenantId == tenantId && row.OccurredAt < cutoff)
+                        .Where(row => row.TenantId == tenantId && row.OccurredAt < cutoff &&
+                                      (row.ProcessedAt != null || row.Attempts >= 5))
                         .ExecuteDeleteAsync(cancellationToken),
                     "webhookdelivery" => await db.WebhookDeliveries
                         .Where(row => row.TenantId == tenantId && row.AttemptedAt < cutoff)
@@ -346,12 +363,12 @@ public sealed class ExpansionWorker : BackgroundService
 
                     if (now >= due.AddHours(-policy.WarningHours))
                     {
-                        await RaiseEscalationAsync(db, tenantId, policy.Name, entityType, candidate.Id,
+                        await RaiseEscalationAsync(db, tenantId, policy.Id, policy.Name, entityType, candidate.Id,
                             "Warning", notifiedUserId, now, cancellationToken);
                     }
                     if (now >= due.AddHours(policy.BreachHours))
                     {
-                        await RaiseEscalationAsync(db, tenantId, policy.Name, entityType, candidate.Id,
+                        await RaiseEscalationAsync(db, tenantId, policy.Id, policy.Name, entityType, candidate.Id,
                             "Breach", notifiedUserId, now, cancellationToken);
                     }
                 }
@@ -374,11 +391,14 @@ public sealed class ExpansionWorker : BackgroundService
             .FirstOrDefaultAsync(cancellationToken) ?? escalateToUserId;
 
     private static async Task RaiseEscalationAsync(
-        AppDbContext db, Guid tenantId, string policyName, string entityType, Guid entityId,
+        AppDbContext db, Guid tenantId, Guid policyId, string policyName, string entityType, Guid entityId,
         string level, Guid? notifiedUserId, DateTime now, CancellationToken cancellationToken)
     {
+        // Also honor legacy rows created before EscalationPolicyId existed; they
+        // were migrated with Guid.Empty and should still suppress duplicates.
         if (await db.EscalationRecords.AnyAsync(x =>
-                x.EntityType == entityType && x.EntityId == entityId && x.Level == level,
+                x.EntityType == entityType && x.EntityId == entityId && x.Level == level &&
+                (x.EscalationPolicyId == policyId || x.EscalationPolicyId == Guid.Empty),
                 cancellationToken))
         {
             return;
@@ -391,6 +411,7 @@ public sealed class ExpansionWorker : BackgroundService
             EntityType = entityType,
             EntityId = entityId,
             Level = level,
+            EscalationPolicyId = policyId,
             NotifiedUserId = notifiedUserId,
             CreatedAt = now
         };
@@ -454,13 +475,12 @@ public sealed class ExpansionWorker : BackgroundService
         var db = services.GetRequiredService<AppDbContext>();
         var interval = Math.Max(1, report.IntervalDays);
 
-        // Conditional claim: two replicas sweeping the same tenant cannot both
-        // email the same report. The next run starts from this delivery, so an
-        // overdue report does not fire again on every sweep.
+        // Claim with a short lease, not the full interval: if generation or SMTP
+        // fails, the report must be retried rather than skipped for days.
         var claimed = await db.ScheduledReports
             .Where(x => x.Id == report.Id && x.IsActive && x.NextRunAt <= now)
             .ExecuteUpdateAsync(
-                setters => setters.SetProperty(x => x.NextRunAt, now.AddDays(interval)),
+                setters => setters.SetProperty(x => x.NextRunAt, now.AddMinutes(10)),
                 cancellationToken);
         if (claimed == 0) return;
 
@@ -510,7 +530,10 @@ public sealed class ExpansionWorker : BackgroundService
             .Where(x => x.Id == report.Id)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(x => x.LastRunAt, now)
-                .SetProperty(x => x.LastError, error),
+                .SetProperty(x => x.LastError, error)
+                .SetProperty(x => x.NextRunAt, error == null
+                    ? now.AddDays(interval)
+                    : now.AddHours(1)),
                 cancellationToken);
     }
 
@@ -527,9 +550,11 @@ public sealed class ExpansionWorker : BackgroundService
             if (entity is null) return;
 
             entity.LastError = Truncate(exception.Message, 2000);
-            if (entity.NextRunAt <= now)
+            // If the short delivery lease is still active, release it so the next
+            // sweep retries instead of skipping a whole interval.
+            if (entity.NextRunAt > now && entity.NextRunAt <= now.AddMinutes(10))
             {
-                entity.NextRunAt = now.AddDays(Math.Max(1, entity.IntervalDays));
+                entity.NextRunAt = now;
             }
             await db.SaveChangesAsync(cancellationToken);
         }
@@ -561,8 +586,12 @@ public sealed class ExpansionWorker : BackgroundService
     private static async Task<HttpClient> CreatePinnedClient(string url, CancellationToken cancellationToken)
     {
         var uri = new Uri(url);
+        var isDevelopment = !string.Equals(
+            Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"),
+            "Production", StringComparison.OrdinalIgnoreCase);
         var address = (await Dns.GetHostAddressesAsync(uri.Host, cancellationToken))
-            .First(ip => WebhookUrlValidator.IsPublicAddress(ip));
+            .First(ip => WebhookUrlValidator.IsPublicAddress(ip) ||
+                         (isDevelopment && IPAddress.IsLoopback(ip)));
         var handler = new SocketsHttpHandler
         {
             AllowAutoRedirect = false,

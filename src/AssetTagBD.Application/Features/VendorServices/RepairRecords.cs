@@ -31,6 +31,8 @@ public sealed record CreateRepairRecordCommand(
     decimal? Cost,
     string? Status) : IRequest<Result<RepairRecordDto>>;
 
+/// <summary>VendorId = null alone means "leave unchanged" for partial updates.
+/// Set ClearVendor = true to explicitly clear the vendor of a repair record.</summary>
 public sealed record UpdateRepairRecordCommand(
     Guid Id,
     Guid AssetId,
@@ -39,7 +41,8 @@ public sealed record UpdateRepairRecordCommand(
     DateTime? SentDate = null,
     DateTime? ReturnedDate = null,
     decimal? Cost = null,
-    string? Status = null) : IRequest<Result<RepairRecordDto>>;
+    string? Status = null,
+    bool ClearVendor = false) : IRequest<Result<RepairRecordDto>>;
 
 public sealed record DeleteRepairRecordCommand(Guid AssetId, Guid Id) : IRequest<Result<bool>>;
 
@@ -194,7 +197,11 @@ public sealed class UpdateRepairRecordCommandHandler
             return Result.Failure<RepairRecordDto>(AppErrors.NotFound("Repair record", request.Id));
         }
 
-        if (request.VendorId.HasValue)
+        if (request.ClearVendor)
+        {
+            repair.VendorId = null;
+        }
+        else if (request.VendorId.HasValue)
         {
             if (await _vendors.GetByIdAsync(request.VendorId.Value, cancellationToken) is null)
             {

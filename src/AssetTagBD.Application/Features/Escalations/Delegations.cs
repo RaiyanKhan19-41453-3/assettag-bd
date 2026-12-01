@@ -92,13 +92,32 @@ public sealed class CreateDelegationCommandHandler
                 "Only a SuperAdmin can delegate on behalf of another user."));
         }
 
-        if (await _users.GetByIdAsync(fromUserId, cancellationToken) is null)
+        if (fromUserId == request.ToUserId)
+        {
+            return Result.Failure<DelegationDto>(
+                AppErrors.BadRequest("A user cannot delegate to themselves."));
+        }
+
+        var fromUser = await _users.GetByIdAsync(fromUserId, cancellationToken);
+        if (fromUser is null)
         {
             return Result.Failure<DelegationDto>(AppErrors.NotFound("User", fromUserId));
         }
-        if (await _users.GetByIdAsync(request.ToUserId, cancellationToken) is null)
+        if (!fromUser.IsActive)
+        {
+            return Result.Failure<DelegationDto>(
+                AppErrors.Conflict("An inactive user cannot delegate approvals."));
+        }
+
+        var toUser = await _users.GetByIdAsync(request.ToUserId, cancellationToken);
+        if (toUser is null)
         {
             return Result.Failure<DelegationDto>(AppErrors.NotFound("User", request.ToUserId));
+        }
+        if (!toUser.IsActive)
+        {
+            return Result.Failure<DelegationDto>(
+                AppErrors.Conflict("Delegation target must be an active user."));
         }
 
         var delegation = new Delegation

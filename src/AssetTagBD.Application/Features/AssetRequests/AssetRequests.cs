@@ -39,7 +39,12 @@ public sealed class CreateAssetRequestCommandValidator : AbstractValidator<Creat
     {
         RuleFor(x => x.Category).IsInEnum().When(x => x.Category.HasValue);
         RuleFor(x => x.Description).NotEmpty().MaximumLength(2000);
-        RuleFor(x => x.SignatureDataUrl).MaximumLength(4_000_000);
+        RuleFor(x => x.SignatureDataUrl).MaximumLength(4_000_000)
+            .Must(url => string.IsNullOrWhiteSpace(url) ||
+                         System.Text.RegularExpressions.Regex.IsMatch(url,
+                             @"^data:image/(png|jpeg|gif|webp);base64,",
+                             System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            .WithMessage("SignatureDataUrl must be a data:image/(png|jpeg|gif|webp);base64, URL.");
     }
 }
 

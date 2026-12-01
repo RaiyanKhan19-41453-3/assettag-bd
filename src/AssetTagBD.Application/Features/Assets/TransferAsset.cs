@@ -23,7 +23,12 @@ public sealed class TransferAssetCommandValidator : AbstractValidator<TransferAs
         RuleFor(x => x.AssetId).NotEmpty();
         RuleFor(x => x.ToUserId).NotEmpty();
         RuleFor(x => x.ConditionNotes).MaximumLength(1000);
-        RuleFor(x => x.SignatureDataUrl).MaximumLength(4_000_000);
+        RuleFor(x => x.SignatureDataUrl).MaximumLength(4_000_000)
+            .Must(url => string.IsNullOrWhiteSpace(url) ||
+                         System.Text.RegularExpressions.Regex.IsMatch(url,
+                             @"^data:image/(png|jpeg|gif|webp);base64,",
+                             System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            .WithMessage("SignatureDataUrl must be a data:image/(png|jpeg|gif|webp);base64, URL.");
     }
 }
 
@@ -98,6 +103,11 @@ public sealed class TransferAssetCommandHandler : IRequestHandler<TransferAssetC
         {
             return Result.Failure<AssetDto>(AppErrors.Conflict(
                 "Assets can only be assigned to employees."));
+        }
+        if (!toUser.IsActive)
+        {
+            return Result.Failure<AssetDto>(
+                AppErrors.Conflict("An inactive user cannot be assigned an asset."));
         }
 
         var transferBy = await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken);

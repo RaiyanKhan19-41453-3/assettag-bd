@@ -1,6 +1,7 @@
 using AssetTagBD.Application.Common.Interfaces;
 using AssetTagBD.Application.Common.Models;
 using AssetTagBD.Application.DTOs.Users;
+using AssetTagBD.Application.Features.Platform;
 using AssetTagBD.Domain.Entities;
 using AssetTagBD.Domain.Enums;
 using FluentValidation;
@@ -94,11 +95,14 @@ public sealed class ReactivateUserCommandHandler : IRequestHandler<ReactivateUse
 {
     private readonly IUserRepository _users;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IServiceProvider _services;
 
-    public ReactivateUserCommandHandler(IUserRepository users, IUnitOfWork unitOfWork)
+    public ReactivateUserCommandHandler(
+        IUserRepository users, IUnitOfWork unitOfWork, IServiceProvider services)
     {
         _users = users;
         _unitOfWork = unitOfWork;
+        _services = services;
     }
 
     public async Task<Result<UserDto>> Handle(
@@ -108,6 +112,14 @@ public sealed class ReactivateUserCommandHandler : IRequestHandler<ReactivateUse
         if (user is null) return Result.Failure<UserDto>(AppErrors.NotFound("User", request.Id));
 
         if (user.IsActive) return Result.Success(UserDto.FromEntity(user));
+
+        var (maxUsers, _) = await PlanLimits.ResolveAsync(_services, cancellationToken);
+        var activeUsers = (await _users.GetAllAsync(cancellationToken)).Count(x => x.IsActive);
+        if (activeUsers >= maxUsers)
+        {
+            return Result.Failure<UserDto>(AppErrors.Conflict(
+                $"Reactivating this user would exceed the plan limit of {maxUsers} active users."));
+        }
 
         user.IsActive = true;
         user.DeactivatedAt = null;

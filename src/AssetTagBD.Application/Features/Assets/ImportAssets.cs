@@ -3,6 +3,7 @@ using AssetTagBD.Application.Common.Extensions;
 using AssetTagBD.Application.Common.Interfaces;
 using AssetTagBD.Application.Common.Models;
 using AssetTagBD.Application.DTOs.Assets;
+using AssetTagBD.Application.Features.Platform;
 using AssetTagBD.Domain.Entities;
 using AssetTagBD.Domain.Enums;
 using FluentValidation;
@@ -35,6 +36,7 @@ public sealed class ImportAssetsCommandHandler : IRequestHandler<ImportAssetsCom
     private readonly IQrCodeService _qrCodeService;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
+    private readonly IServiceProvider _services;
 
     public ImportAssetsCommandHandler(
         IExcelAssetReader excelReader,
@@ -42,7 +44,8 @@ public sealed class ImportAssetsCommandHandler : IRequestHandler<ImportAssetsCom
         IAssetTagGenerator tagGenerator,
         IQrCodeService qrCodeService,
         IUnitOfWork unitOfWork,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        IServiceProvider services)
     {
         _excelReader = excelReader;
         _assets = assets;
@@ -50,6 +53,7 @@ public sealed class ImportAssetsCommandHandler : IRequestHandler<ImportAssetsCom
         _qrCodeService = qrCodeService;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
+        _services = services;
     }
 
     public async Task<Result<ImportAssetsResult>> Handle(
@@ -146,6 +150,13 @@ public sealed class ImportAssetsCommandHandler : IRequestHandler<ImportAssetsCom
                 Status = AssetStatus.Available,
                 TenantId = _currentUser.TenantId.Value
             });
+        }
+
+        var (_, maxAssets) = await PlanLimits.ResolveAsync(_services, cancellationToken);
+        if (await _assets.CountAllAsync(cancellationToken) + validAssets.Count > maxAssets)
+        {
+            return Result.Failure<ImportAssetsResult>(AppErrors.Conflict(
+                $"Importing {validAssets.Count} asset(s) would exceed the plan limit of {maxAssets}."));
         }
 
         if (validAssets.Count > 0)

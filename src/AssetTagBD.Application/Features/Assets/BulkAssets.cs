@@ -33,6 +33,10 @@ public sealed class BulkUpdateAssetsCommandValidator : AbstractValidator<BulkUpd
         RuleFor(x => x.Ids).NotEmpty().Must(ids => ids.Count <= 500)
             .WithMessage("A bulk operation may include at most 500 assets.");
         RuleFor(x => x.Status).IsInEnum().When(x => x.Status.HasValue);
+        RuleFor(x => x.Status)
+            .Must(status => status != AssetStatus.Disposed)
+            .When(x => x.Status.HasValue)
+            .WithMessage("Disposal requires DisposeAssetCommand (SuperAdmin, reason and safety checks).");
     }
 }
 
@@ -85,6 +89,15 @@ public sealed class BulkUpdateAssetsCommandHandler
     public async Task<Result<BulkOperationResultDto>> Handle(
         BulkUpdateAssetsCommand request, CancellationToken cancellationToken)
     {
+        // Defence in depth: disposal must go through DisposeAssetCommand, which
+        // enforces SuperAdmin, a reason, active assignment/open ticket checks and
+        // disposal metadata. A direct bulk status change must never bypass it.
+        if (request.Status == AssetStatus.Disposed)
+        {
+            throw new ValidationException(
+                "Disposal requires DisposeAssetCommand (SuperAdmin, reason and safety checks).");
+        }
+
         var ids = request.Ids.Distinct().ToList();
         var errors = new List<string>();
         var changed = new List<Asset>();
@@ -238,12 +251,15 @@ public sealed class BulkAssignAssetsCommandHandler
             return Result.Success(new BulkOperationResultDto(0, errors.Count, errors));
         }
 
-        // The actor may be absent in scripted/test contexts; the assignee is a
-        // valid user either way, so assignments never violate the FK.
-        var operatorId = _currentUser.UserId.HasValue &&
-                         await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken) is not null
-            ? _currentUser.UserId.Value
-            : assignee.Id;
+        // Never fabricate an actor from the assignee: AssignedByUserId must be a
+        // real, resolved operator so the assignment trail cannot be forged.
+        if (!_currentUser.UserId.HasValue ||
+            await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken) is null)
+        {
+            return Result.Failure<BulkOperationResultDto>(AppErrors.Unauthorized(
+                "The current user could not be resolved."));
+        }
+        var operatorId = _currentUser.UserId.Value;
 
         var transaction = await _unitOfWork.BeginTransactionAsync(cancellationToken);
         try
@@ -341,6 +357,18 @@ public sealed class BulkDeleteAssetsCommandHandler
                     continue;
                 }
 
+                if (asset.DeletedAt.HasValue)
+                {
+                    errors.Add($"{id}: asset was already deleted.");
+                    continue;
+                }
+
+                if (asset.Status == AssetStatus.Disposed)
+                {
+                    errors.Add($"{id}: a disposed asset cannot be deleted; use the dispose workflow.");
+                    continue;
+                }
+
                 if (await _assignments.GetActiveByAssetIdAsync(id, cancellationToken) is not null)
                 {
                     errors.Add($"{id}: return the asset before deleting it so the audit trail is preserved.");
@@ -359,7 +387,13 @@ public sealed class BulkDeleteAssetsCommandHandler
                 succeeded++;
             }
 
-            if (succeeded > 0) await _unitOfWork.SaveChangesAsync(cancellationToken);
+            if (succeeded == 0)
+            {
+                return Result.Failure<BulkOperationResultDto>(AppErrors.Conflict(
+                    errors.Count > 0 ? errors[0] : "No assets were deleted."));
+            }
+
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
             if (transaction.IsOwner) await transaction.CommitAsync(cancellationToken);
             return Result.Success(new BulkOperationResultDto(succeeded, errors.Count, errors));
         }

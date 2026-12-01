@@ -20,6 +20,7 @@ public interface IScheduledReportInput
     int IntervalDays { get; }
     DateTime NextRunAt { get; }
     bool IsActive { get; }
+    bool AllowExternalRecipients { get; }
 }
 
 public sealed record GetScheduledReportsQuery() : IRequest<Result<IReadOnlyList<ScheduledReportDto>>>;
@@ -32,7 +33,8 @@ public sealed record CreateScheduledReportCommand(
     string RecipientsCsv,
     int IntervalDays,
     DateTime NextRunAt,
-    bool IsActive = true) : IRequest<Result<ScheduledReportDto>>, IScheduledReportInput;
+    bool IsActive = true,
+    bool AllowExternalRecipients = false) : IRequest<Result<ScheduledReportDto>>, IScheduledReportInput;
 
 public sealed record UpdateScheduledReportCommand(
     Guid Id,
@@ -43,7 +45,8 @@ public sealed record UpdateScheduledReportCommand(
     string RecipientsCsv,
     int IntervalDays,
     DateTime NextRunAt,
-    bool IsActive) : IRequest<Result<ScheduledReportDto>>, IScheduledReportInput;
+    bool IsActive,
+    bool AllowExternalRecipients = false) : IRequest<Result<ScheduledReportDto>>, IScheduledReportInput;
 
 public sealed record DeleteScheduledReportCommand(Guid Id) : IRequest<Result<bool>>;
 
@@ -94,6 +97,50 @@ internal static class ScheduledReportRules
     }
 }
 
+/// <summary>Recipients must be tenant users or belong to an explicitly allowed
+/// domain. Anything else is external and needs the command's opt-in flag.</summary>
+internal static class ScheduledReportRecipients
+{
+    // example.com is an IANA-reserved documentation domain, so it is safe as the
+    // default for demos and tests. Deployments can override it with a comma/semi-
+    // colon separated list in SCHEDULED_REPORTS_ALLOWED_DOMAINS.
+    private const string DefaultAllowedDomains = "example.com";
+
+    internal static bool IsAllowedDomain(string domain)
+    {
+        var configured = Environment.GetEnvironmentVariable("SCHEDULED_REPORTS_ALLOWED_DOMAINS");
+        var domains = string.IsNullOrWhiteSpace(configured) ? DefaultAllowedDomains : configured;
+        return domains
+            .Split(',', ';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Any(allowed => string.Equals(allowed.TrimStart('.').Trim(), domain,
+                StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static async Task<string?> ValidateAsync(
+        IUserRepository users, string recipients, bool allowExternalRecipients,
+        CancellationToken cancellationToken)
+    {
+        var tenantEmails = (await users.GetAllAsync(cancellationToken))
+            .Select(user => user.Email).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var address in recipients.Split(',', StringSplitOptions.TrimEntries |
+                                                      StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (tenantEmails.Contains(address)) continue;
+
+            var at = address.LastIndexOf('@');
+            var domain = at >= 0 ? address[(at + 1)..] : string.Empty;
+            if (IsAllowedDomain(domain)) continue;
+            if (!allowExternalRecipients)
+            {
+                return $"Recipient '{address}' is not a tenant user or an allowed domain. " +
+                       "Set allowExternalRecipients to true to send reports outside the tenant.";
+            }
+        }
+        return null;
+    }
+}
+
 public sealed class CreateScheduledReportCommandValidator : AbstractValidator<CreateScheduledReportCommand>
 {
     public CreateScheduledReportCommandValidator() => ScheduledReportRules.Apply(this);
@@ -135,13 +182,21 @@ public sealed class CreateScheduledReportCommandHandler
     : IRequestHandler<CreateScheduledReportCommand, Result<ScheduledReportDto>>
 {
     private readonly IScheduledReportRepository _reports;
+    private readonly IUserRepository _users;
+    private readonly IAuditCampaignRepository _campaigns;
     private readonly ICurrentUserService _currentUser;
     private readonly IUnitOfWork _unitOfWork;
 
     public CreateScheduledReportCommandHandler(
-        IScheduledReportRepository reports, ICurrentUserService currentUser, IUnitOfWork unitOfWork)
+        IScheduledReportRepository reports,
+        IUserRepository users,
+        IAuditCampaignRepository campaigns,
+        ICurrentUserService currentUser,
+        IUnitOfWork unitOfWork)
     {
         _reports = reports;
+        _users = users;
+        _campaigns = campaigns;
         _currentUser = currentUser;
         _unitOfWork = unitOfWork;
     }
@@ -149,16 +204,30 @@ public sealed class CreateScheduledReportCommandHandler
     public async Task<Result<ScheduledReportDto>> Handle(
         CreateScheduledReportCommand request, CancellationToken cancellationToken)
     {
-        if (!_currentUser.UserId.HasValue)
+        if (!_currentUser.UserId.HasValue || !_currentUser.TenantId.HasValue)
         {
             return Result.Failure<ScheduledReportDto>(
-                AppErrors.Unauthorized("Authentication is required."));
+                AppErrors.Unauthorized("An active tenant and signed-in user are required."));
         }
 
         var reportType = request.ReportType.Trim().ToLowerInvariant();
+        if (reportType == "campaign" && request.CampaignId.HasValue &&
+            await _campaigns.GetByIdAsync(request.CampaignId.Value, cancellationToken) is null)
+        {
+            return Result.Failure<ScheduledReportDto>(
+                AppErrors.NotFound("Campaign", request.CampaignId.Value));
+        }
+
+        var recipientError = await ScheduledReportRecipients.ValidateAsync(
+            _users, request.RecipientsCsv, request.AllowExternalRecipients, cancellationToken);
+        if (recipientError is not null)
+        {
+            return Result.Failure<ScheduledReportDto>(AppErrors.BadRequest(recipientError));
+        }
+
         var report = new ScheduledReport
         {
-            TenantId = _currentUser.TenantId ?? Guid.Empty,
+            TenantId = _currentUser.TenantId.Value,
             Name = request.Name.Trim(),
             ReportType = reportType,
             CampaignId = reportType == "campaign" ? request.CampaignId : null,
@@ -184,18 +253,34 @@ public sealed class UpdateScheduledReportCommandHandler
     : IRequestHandler<UpdateScheduledReportCommand, Result<ScheduledReportDto>>
 {
     private readonly IScheduledReportRepository _reports;
+    private readonly IUserRepository _users;
+    private readonly IAuditCampaignRepository _campaigns;
+    private readonly ICurrentUserService _currentUser;
     private readonly IUnitOfWork _unitOfWork;
 
     public UpdateScheduledReportCommandHandler(
-        IScheduledReportRepository reports, IUnitOfWork unitOfWork)
+        IScheduledReportRepository reports,
+        IUserRepository users,
+        IAuditCampaignRepository campaigns,
+        ICurrentUserService currentUser,
+        IUnitOfWork unitOfWork)
     {
         _reports = reports;
+        _users = users;
+        _campaigns = campaigns;
+        _currentUser = currentUser;
         _unitOfWork = unitOfWork;
     }
 
     public async Task<Result<ScheduledReportDto>> Handle(
         UpdateScheduledReportCommand request, CancellationToken cancellationToken)
     {
+        if (!_currentUser.TenantId.HasValue)
+        {
+            return Result.Failure<ScheduledReportDto>(
+                AppErrors.Unauthorized("An active tenant is required."));
+        }
+
         var report = await _reports.GetByIdAsync(request.Id, cancellationToken);
         if (report is null)
         {
@@ -204,6 +289,20 @@ public sealed class UpdateScheduledReportCommandHandler
         }
 
         var reportType = request.ReportType.Trim().ToLowerInvariant();
+        if (reportType == "campaign" && request.CampaignId.HasValue &&
+            await _campaigns.GetByIdAsync(request.CampaignId.Value, cancellationToken) is null)
+        {
+            return Result.Failure<ScheduledReportDto>(
+                AppErrors.NotFound("Campaign", request.CampaignId.Value));
+        }
+
+        var recipientError = await ScheduledReportRecipients.ValidateAsync(
+            _users, request.RecipientsCsv, request.AllowExternalRecipients, cancellationToken);
+        if (recipientError is not null)
+        {
+            return Result.Failure<ScheduledReportDto>(AppErrors.BadRequest(recipientError));
+        }
+
         report.Name = request.Name.Trim();
         report.ReportType = reportType;
         report.CampaignId = reportType == "campaign" ? request.CampaignId : null;

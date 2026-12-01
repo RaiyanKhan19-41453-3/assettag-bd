@@ -53,6 +53,9 @@ public sealed class UpdateAssetCommandHandler : IRequestHandler<UpdateAssetComma
     private readonly IAssignmentRepository _assignments;
     private readonly IMaintenanceLogRepository _maintenanceLogs;
     private readonly ICustomFieldRepository _customFields;
+    private readonly ILocationRepository _locations;
+    private readonly IDepartmentRepository _departments;
+    private readonly IVendorRepository _vendors;
     private readonly IUnitOfWork _unitOfWork;
 
     public UpdateAssetCommandHandler(
@@ -60,12 +63,18 @@ public sealed class UpdateAssetCommandHandler : IRequestHandler<UpdateAssetComma
         IAssignmentRepository assignments,
         IMaintenanceLogRepository maintenanceLogs,
         ICustomFieldRepository customFields,
+        ILocationRepository locations,
+        IDepartmentRepository departments,
+        IVendorRepository vendors,
         IUnitOfWork unitOfWork)
     {
         _assets = assets;
         _assignments = assignments;
         _maintenanceLogs = maintenanceLogs;
         _customFields = customFields;
+        _locations = locations;
+        _departments = departments;
+        _vendors = vendors;
         _unitOfWork = unitOfWork;
     }
 
@@ -112,6 +121,22 @@ public sealed class UpdateAssetCommandHandler : IRequestHandler<UpdateAssetComma
         {
             return Result.Failure<AssetDto>(AppErrors.Conflict(
                 "Resolve open maintenance issues before changing the asset status."));
+        }
+
+        if (request.LocationId.HasValue &&
+            await _locations.GetByIdAsync(request.LocationId.Value, cancellationToken) is null)
+        {
+            return Result.Failure<AssetDto>(AppErrors.NotFound("Location", request.LocationId.Value));
+        }
+        if (request.DepartmentId.HasValue &&
+            await _departments.GetByIdAsync(request.DepartmentId.Value, cancellationToken) is null)
+        {
+            return Result.Failure<AssetDto>(AppErrors.NotFound("Department", request.DepartmentId.Value));
+        }
+        if (request.VendorId.HasValue &&
+            await _vendors.GetByIdAsync(request.VendorId.Value, cancellationToken) is null)
+        {
+            return Result.Failure<AssetDto>(AppErrors.NotFound("Vendor", request.VendorId.Value));
         }
 
         asset.Name = request.Name.Trim();

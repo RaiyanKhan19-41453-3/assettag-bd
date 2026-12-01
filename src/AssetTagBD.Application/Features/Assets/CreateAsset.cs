@@ -53,6 +53,9 @@ public sealed class CreateAssetCommandHandler : IRequestHandler<CreateAssetComma
     private readonly IQrCodeService _qrCodeService;
     private readonly IAssetTagGenerator _tagGenerator;
     private readonly ICustomFieldRepository _customFields;
+    private readonly ILocationRepository _locations;
+    private readonly IDepartmentRepository _departments;
+    private readonly IVendorRepository _vendors;
     private readonly IOutboxWriter _outbox;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
@@ -63,6 +66,9 @@ public sealed class CreateAssetCommandHandler : IRequestHandler<CreateAssetComma
         IQrCodeService qrCodeService,
         IAssetTagGenerator tagGenerator,
         ICustomFieldRepository customFields,
+        ILocationRepository locations,
+        IDepartmentRepository departments,
+        IVendorRepository vendors,
         IOutboxWriter outbox,
         IUnitOfWork unitOfWork,
         ICurrentUserService currentUser,
@@ -72,6 +78,9 @@ public sealed class CreateAssetCommandHandler : IRequestHandler<CreateAssetComma
         _qrCodeService = qrCodeService;
         _tagGenerator = tagGenerator;
         _customFields = customFields;
+        _locations = locations;
+        _departments = departments;
+        _vendors = vendors;
         _outbox = outbox;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
@@ -98,6 +107,22 @@ public sealed class CreateAssetCommandHandler : IRequestHandler<CreateAssetComma
         if (await _assets.TagExistsAsync(assetTag, cancellationToken))
         {
             return Result.Failure<AssetDto>(AppErrors.Conflict($"Asset tag '{assetTag}' is already in use."));
+        }
+
+        if (request.LocationId.HasValue &&
+            await _locations.GetByIdAsync(request.LocationId.Value, cancellationToken) is null)
+        {
+            return Result.Failure<AssetDto>(AppErrors.NotFound("Location", request.LocationId.Value));
+        }
+        if (request.DepartmentId.HasValue &&
+            await _departments.GetByIdAsync(request.DepartmentId.Value, cancellationToken) is null)
+        {
+            return Result.Failure<AssetDto>(AppErrors.NotFound("Department", request.DepartmentId.Value));
+        }
+        if (request.VendorId.HasValue &&
+            await _vendors.GetByIdAsync(request.VendorId.Value, cancellationToken) is null)
+        {
+            return Result.Failure<AssetDto>(AppErrors.NotFound("Vendor", request.VendorId.Value));
         }
 
         var asset = new Asset
