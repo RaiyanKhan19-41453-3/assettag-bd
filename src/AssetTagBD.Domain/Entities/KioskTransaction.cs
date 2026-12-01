@@ -9,6 +9,7 @@ public sealed class KioskTransaction : BaseEntity
     public Guid AssetId { get; set; }
     public Guid UserId { get; set; }
     public Guid OperatorUserId { get; set; }
+    public Guid? AssignmentId { get; set; }
     public string? PhotoDataUrl { get; set; }
     public string? Notes { get; set; }
     public DateTime CheckedOutAt { get; set; } = DateTime.UtcNow;

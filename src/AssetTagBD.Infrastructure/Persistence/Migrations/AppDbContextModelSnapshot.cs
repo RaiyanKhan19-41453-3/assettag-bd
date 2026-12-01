@@ -769,6 +769,9 @@ namespace AssetTagBD.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("AssetId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AssignmentId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CheckedOutAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -796,9 +799,13 @@ namespace AssetTagBD.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("AssetId");
 
+                    b.HasIndex("AssignmentId");
+
                     b.HasIndex("OperatorUserId");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("TenantId", "AssignmentId");
 
                     b.HasIndex("TenantId", "AssetId", "ReturnedAt");
 
@@ -1832,6 +1839,11 @@ namespace AssetTagBD.Infrastructure.Persistence.Migrations
                         .HasForeignKey("AssetId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("AssetTagBD.Domain.Entities.Assignment", null)
+                        .WithMany()
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("AssetTagBD.Domain.Entities.User", null)
                         .WithMany()

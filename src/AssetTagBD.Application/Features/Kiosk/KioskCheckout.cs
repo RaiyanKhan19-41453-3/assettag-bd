@@ -172,6 +172,7 @@ public sealed class CheckoutKioskAssetCommandHandler
                 AssetId = asset.Id,
                 UserId = user.Id,
                 OperatorUserId = operatorUser.Id,
+                AssignmentId = assignment.Id,
                 PhotoDataUrl = string.IsNullOrWhiteSpace(request.PhotoDataUrl) ? null : request.PhotoDataUrl,
                 Notes = notes,
                 CheckedOutAt = now,
@@ -341,26 +342,50 @@ public sealed class ReturnKioskAssetCommandHandler
                     AppErrors.Conflict("A disposed asset cannot be returned."));
             }
 
-            var active = await _assignments.GetActiveByAssetIdAsync(transaction.AssetId, cancellationToken);
-            if (active is null)
+            Assignment? active;
+            if (transaction.AssignmentId.HasValue)
             {
-                return Result.Failure<KioskTransactionDto>(
-                    AppErrors.Conflict("The assignment for this kiosk checkout is already closed."));
+                active = await _assignments.GetByIdAsync(transaction.AssignmentId.Value, cancellationToken);
+                if (active is null || active.AssetId != transaction.AssetId)
+                {
+                    return Result.Failure<KioskTransactionDto>(
+                        AppErrors.Conflict("The assignment for this kiosk checkout could not be found."));
+                }
+                if (active.AssignedToUserId != transaction.UserId ||
+                    active.AssignedByUserId != transaction.OperatorUserId)
+                {
+                    return Result.Failure<KioskTransactionDto>(
+                        AppErrors.Conflict("The assignment does not match this kiosk checkout."));
+                }
+                if (active.ReturnedDate.HasValue)
+                {
+                    return Result.Failure<KioskTransactionDto>(
+                        AppErrors.Conflict("The assignment for this kiosk checkout is already closed."));
+                }
             }
-            if (active.AssignedToUserId != transaction.UserId)
+            else
             {
-                return Result.Failure<KioskTransactionDto>(
-                    AppErrors.Conflict("The asset was reassigned after kiosk checkout."));
+                // Legacy fallback for pre-AssignmentId rows.
+                active = await _assignments.GetActiveByAssetIdAsync(transaction.AssetId, cancellationToken);
+                if (active is null)
+                {
+                    return Result.Failure<KioskTransactionDto>(
+                        AppErrors.Conflict("The assignment for this kiosk checkout is already closed."));
+                }
+                if (active.AssignedToUserId != transaction.UserId)
+                {
+                    return Result.Failure<KioskTransactionDto>(
+                        AppErrors.Conflict("The asset was reassigned after kiosk checkout."));
+                }
+                var assignedAtDelta = (active.AssignedDate - transaction.CheckedOutAt).Duration();
+                if (active.AssignedByUserId != transaction.OperatorUserId ||
+                    assignedAtDelta > TimeSpan.FromSeconds(2))
+                {
+                    return Result.Failure<KioskTransactionDto>(
+                        AppErrors.Conflict("The active assignment does not match this kiosk checkout."));
+                }
             }
-            // Strengthen linkage without a schema change: the kiosk-created
-            // assignment carries the same operator and timestamp as the transaction.
-            var assignedAtDelta = (active.AssignedDate - transaction.CheckedOutAt).Duration();
-            if (active.AssignedByUserId != transaction.OperatorUserId ||
-                assignedAtDelta > TimeSpan.FromSeconds(2))
-            {
-                return Result.Failure<KioskTransactionDto>(
-                    AppErrors.Conflict("The active assignment does not match this kiosk checkout."));
-            }
+
             {
                 active.ReturnedDate = now;
                 _assignments.Update(active);

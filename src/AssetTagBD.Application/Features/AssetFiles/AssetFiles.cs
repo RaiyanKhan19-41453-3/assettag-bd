@@ -92,13 +92,21 @@ public sealed class GetAssetFilesQueryHandler
     private readonly IAssetRepository _assets;
     private readonly IAssetFileRepository _files;
     private readonly IObjectStorage _storage;
+    private readonly ICurrentUserService _currentUser;
+    private readonly IAssignmentRepository _assignments;
 
     public GetAssetFilesQueryHandler(
-        IAssetRepository assets, IAssetFileRepository files, IObjectStorage storage)
+        IAssetRepository assets,
+        IAssetFileRepository files,
+        IObjectStorage storage,
+        ICurrentUserService currentUser,
+        IAssignmentRepository assignments)
     {
         _assets = assets;
         _files = files;
         _storage = storage;
+        _currentUser = currentUser;
+        _assignments = assignments;
     }
 
     public async Task<Result<IReadOnlyList<AssetFileDto>>> Handle(
@@ -110,6 +118,12 @@ public sealed class GetAssetFilesQueryHandler
                 AppErrors.NotFound("Asset", request.AssetId));
         }
 
+        if (!await CanAccessAssetFilesAsync(request.AssetId, cancellationToken))
+        {
+            return Result.Failure<IReadOnlyList<AssetFileDto>>(
+                AppErrors.Unauthorized("You do not have access to this asset's files."));
+        }
+
         var files = await _files.GetForAssetAsync(request.AssetId, cancellationToken);
         var items = files.Select(file => AssetFileDto.FromEntity(file) with
         {
@@ -119,6 +133,29 @@ public sealed class GetAssetFilesQueryHandler
         }).ToList();
         return Result.Success<IReadOnlyList<AssetFileDto>>(items);
     }
+
+    internal static bool IsPrivilegedFileReader(string? role) =>
+        string.Equals(role, "SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(role, "ITManager", StringComparison.OrdinalIgnoreCase);
+
+    internal static async Task<bool> CanAccessAsync(
+        ICurrentUserService currentUser,
+        IAssignmentRepository assignments,
+        Guid assetId,
+        CancellationToken cancellationToken)
+    {
+        if (IsPrivilegedFileReader(currentUser.Role)) return true;
+        if (!_currentUserHasId(currentUser) || !string.Equals(currentUser.Role, "Employee", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var active = await assignments.GetActiveByAssetIdAsync(assetId, cancellationToken);
+        return active is not null && active.AssignedToUserId == currentUser.UserId;
+    }
+
+    private static bool _currentUserHasId(ICurrentUserService currentUser) => currentUser.UserId.HasValue;
+
+    private Task<bool> CanAccessAssetFilesAsync(Guid assetId, CancellationToken cancellationToken) =>
+        CanAccessAsync(_currentUser, _assignments, assetId, cancellationToken);
 }
 
 public sealed class DownloadAssetFileQueryHandler
@@ -127,13 +164,21 @@ public sealed class DownloadAssetFileQueryHandler
     private readonly IAssetRepository _assets;
     private readonly IAssetFileRepository _files;
     private readonly IObjectStorage _storage;
+    private readonly ICurrentUserService _currentUser;
+    private readonly IAssignmentRepository _assignments;
 
     public DownloadAssetFileQueryHandler(
-        IAssetRepository assets, IAssetFileRepository files, IObjectStorage storage)
+        IAssetRepository assets,
+        IAssetFileRepository files,
+        IObjectStorage storage,
+        ICurrentUserService currentUser,
+        IAssignmentRepository assignments)
     {
         _assets = assets;
         _files = files;
         _storage = storage;
+        _currentUser = currentUser;
+        _assignments = assignments;
     }
 
     public async Task<Result<AssetFileDownloadDto>> Handle(
@@ -142,6 +187,13 @@ public sealed class DownloadAssetFileQueryHandler
         if (await _assets.GetByIdAsync(request.AssetId, cancellationToken) is null)
         {
             return Result.Failure<AssetFileDownloadDto>(AppErrors.NotFound("Asset", request.AssetId));
+        }
+
+        if (!await GetAssetFilesQueryHandler.CanAccessAsync(
+                _currentUser, _assignments, request.AssetId, cancellationToken))
+        {
+            return Result.Failure<AssetFileDownloadDto>(
+                AppErrors.Unauthorized("You do not have access to this asset's files."));
         }
 
         var file = await _files.GetByIdAsync(request.FileId, cancellationToken);

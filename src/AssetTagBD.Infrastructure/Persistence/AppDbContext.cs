@@ -97,9 +97,7 @@ public sealed class AppDbContext : DbContext, IUnitOfWork
     /// </summary>
     private static readonly HashSet<string> AuthBypassTables = new(StringComparer.Ordinal)
     {
-        nameof(Tenant), nameof(User), nameof(RefreshToken), nameof(PasswordResetToken),
-        // Anonymous/auth commands (email verification, SSO) have no tenant claim.
-        nameof(AuditEntry)
+        nameof(Tenant), nameof(User), nameof(RefreshToken), nameof(PasswordResetToken)
     };
 
     private void ApplyTenantRules()
@@ -107,7 +105,8 @@ public sealed class AppDbContext : DbContext, IUnitOfWork
         foreach (var entry in ChangeTracker.Entries())
         {
             if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted)) continue;
-            if (AuthBypassTables.Contains(entry.Entity.GetType().Name)) continue;
+            var entityType = entry.Entity.GetType().Name;
+            if (AuthBypassTables.Contains(entityType)) continue;
 
             if (entry.Metadata.FindProperty("TenantId") is null) continue;
             var property = entry.Property("TenantId");
@@ -118,6 +117,35 @@ public sealed class AppDbContext : DbContext, IUnitOfWork
                 entry.Property("UpdatedAt").CurrentValue = DateTime.UtcNow;
             }
 
+            // AuditEntry is append-only and may be written by anonymous/auth flows.
+            // When a tenant context exists, enforce strict tenant matching; without
+            // one, allow only explicit, non-cross-tenant writes.
+            if (entityType == nameof(AuditEntry))
+            {
+                var value = (Guid)property.CurrentValue!;
+                if (_currentTenantId.HasValue)
+                {
+                    if (value == Guid.Empty)
+                    {
+                        property.CurrentValue = _currentTenantId.Value;
+                    }
+                    else if (value != _currentTenantId.Value)
+                    {
+                        throw new InvalidOperationException("Cross-tenant write attempted on AuditEntry.");
+                    }
+                }
+                else if (entry.State != EntityState.Added)
+                {
+                    throw new InvalidOperationException("Audit entries are append-only.");
+                }
+
+                if (entry.State == EntityState.Deleted)
+                {
+                    throw new InvalidOperationException("Audit entries cannot be deleted.");
+                }
+                continue;
+            }
+
             if (entry.State == EntityState.Added)
             {
                 var value = (Guid)property.CurrentValue!;
@@ -126,14 +154,14 @@ public sealed class AppDbContext : DbContext, IUnitOfWork
                     if (_currentTenantId is null)
                     {
                         throw new InvalidOperationException(
-                            $"Cannot add {entry.Entity.GetType().Name} without a tenant context.");
+                            $"Cannot add {entityType} without a tenant context.");
                     }
                     property.CurrentValue = _currentTenantId.Value;
                 }
                 else if (_currentTenantId.HasValue && value != _currentTenantId.Value)
                 {
                     throw new InvalidOperationException(
-                        $"Cross-tenant write attempted on {entry.Entity.GetType().Name}.");
+                        $"Cross-tenant write attempted on {entityType}.");
                 }
             }
             else if (_currentTenantId.HasValue &&
