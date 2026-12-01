@@ -152,7 +152,9 @@ public sealed class AnonymizeUserCommandHandler : IRequestHandler<AnonymizeUserC
                 EntityType: "User",
                 EntityId: user.Id,
                 // Never copy the erased identity or any other PII into the log.
-                Details: "{\"UserId\":\"" + user.Id + "\"}"),
+                // The actor recorded here is the pseudonym, not the original email.
+                Details: "{\"UserId\":\"" + user.Id + "\",\"Actor\":\"" + anonymized + "\"}",
+                TenantId: user.TenantId),
                 cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             if (transaction.IsOwner) await transaction.CommitAsync(cancellationToken);

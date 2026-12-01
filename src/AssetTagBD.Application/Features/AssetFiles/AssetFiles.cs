@@ -54,9 +54,14 @@ public sealed class DownloadAssetFileQueryValidator : AbstractValidator<Download
 
 public sealed class UploadAssetFileCommandValidator : AbstractValidator<UploadAssetFileCommand>
 {
-    // Block executable/script payloads; everything else is allowed and scanned.
+    // Block executable/script/active-web payloads; everything else is allowed and scanned.
     private static readonly string[] DangerousExtensions =
-        [".exe", ".dll", ".sh", ".bat", ".cmd", ".ps1", ".js", ".vbs", ".php", ".php5", ".phtml", ".asp", ".aspx", ".jsp", ".py", ".rb", ".msi", ".scr", ".com"];
+    [
+        ".exe", ".dll", ".sh", ".bat", ".cmd", ".ps1", ".js", ".vbs",
+        ".php", ".php5", ".phtml", ".asp", ".aspx", ".jsp", ".py", ".rb",
+        ".msi", ".scr", ".com", ".jar", ".war",
+        ".html", ".htm", ".xhtml", ".mhtml", ".svg", ".swf"
+    ];
 
     public UploadAssetFileCommandValidator()
     {
@@ -204,17 +209,18 @@ public sealed class UploadAssetFileCommandHandler
                 "The file scanner is temporarily unavailable. Please try again later."));
         }
 
+        var normalizedName = Path.GetFileName(AssetFileName.Normalize(request.FileName));
+        var extension = Path.GetExtension(normalizedName).ToLowerInvariant();
+
         var file = new AssetFile
         {
             TenantId = asset.TenantId,
             AssetId = asset.Id,
-            FileName = Path.GetFileName(AssetFileName.Normalize(request.FileName)),
+            FileName = normalizedName,
             ContentType = request.ContentType,
             SizeBytes = request.Content.CanSeek ? request.Content.Length : 0,
-            ObjectKey = $"tenants/{asset.TenantId}/assets/{asset.Id}/{Guid.NewGuid():N}{Path.GetExtension(request.FileName).ToLowerInvariant()}",
-            Kind = Path.GetExtension(request.FileName).Equals(".pdf", StringComparison.OrdinalIgnoreCase) ||
-                   Path.GetExtension(request.FileName).Equals(".docx", StringComparison.OrdinalIgnoreCase)
-                ? "Document" : "Photo",
+            ObjectKey = $"tenants/{asset.TenantId}/assets/{asset.Id}/{Guid.NewGuid():N}{extension}",
+            Kind = extension is ".pdf" or ".docx" ? "Document" : "Photo",
             UploadedByUserId = _currentUser.UserId.Value,
             UploadedAt = DateTime.UtcNow
         };

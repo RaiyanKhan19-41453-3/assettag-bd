@@ -55,7 +55,7 @@ public sealed class RefreshTokenService : IRefreshTokenService
         }
 
         var user = await _users.GetByIdForAuthAsync(existing.UserId, cancellationToken);
-        if (user is null || user.Tenant is null || !user.Tenant.IsActive)
+        if (user is null || user.Tenant is null || !user.Tenant.IsActive || !user.IsActive)
         {
             return null;
         }

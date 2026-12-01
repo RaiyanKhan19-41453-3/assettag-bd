@@ -142,6 +142,16 @@ public sealed class AppDbContext : DbContext, IUnitOfWork
             {
                 throw new InvalidOperationException("TenantId cannot be changed.");
             }
+            else if (entry.State == EntityState.Modified && _currentTenantId.HasValue &&
+                     (Guid)property.CurrentValue! != _currentTenantId.Value)
+            {
+                throw new InvalidOperationException("Cross-tenant write attempted.");
+            }
+            else if (entry.State == EntityState.Deleted && _currentTenantId.HasValue &&
+                     (Guid)property.CurrentValue! != _currentTenantId.Value)
+            {
+                throw new InvalidOperationException("Cross-tenant delete attempted.");
+            }
         }
     }
 

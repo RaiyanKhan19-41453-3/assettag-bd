@@ -65,7 +65,7 @@ public sealed class ApiKeyAuthMiddleware
         }
 
         var user = await users.GetByIdForAuthAsync(key.CreatedByUserId, context.RequestAborted);
-        if (user is null || !user.Tenant.IsActive)
+        if (user is null || !user.Tenant.IsActive || !user.IsActive)
         {
             await RejectAsync(context);
             return;

@@ -72,7 +72,13 @@ public sealed class RateLimitingMiddleware
         if (path.StartsWith("/api/auth/signup-company", StringComparison.OrdinalIgnoreCase))
             return ("signup", 5, 60);
         if (path.StartsWith("/api/auth/forgot-password", StringComparison.OrdinalIgnoreCase))
-            return ("reset", 5, 60);
+            return ("forgot", 5, 60);
+        if (path.StartsWith("/api/auth/reset-password", StringComparison.OrdinalIgnoreCase))
+            return ("reset", 10, 60);
+        if (path.StartsWith("/api/auth/verify-email/send", StringComparison.OrdinalIgnoreCase))
+            return ("verify-send", 5, 60);
+        if (path.StartsWith("/api/auth/verify-email", StringComparison.OrdinalIgnoreCase))
+            return ("verify", 20, 60);
         if (path.StartsWith("/api/auth/register", StringComparison.OrdinalIgnoreCase))
             return ("invite", 30, 60);
         if (path.Contains("/assets/import", StringComparison.OrdinalIgnoreCase))

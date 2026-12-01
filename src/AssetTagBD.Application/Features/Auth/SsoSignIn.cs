@@ -3,6 +3,7 @@ using AssetTagBD.Application.Common.Interfaces;
 using AssetTagBD.Application.Common.Models;
 using AssetTagBD.Application.DTOs.Auth;
 using AssetTagBD.Application.DTOs.Users;
+using AssetTagBD.Application.Features.Platform;
 using AssetTagBD.Domain.Entities;
 using AssetTagBD.Domain.Enums;
 using FluentValidation;
@@ -46,6 +47,7 @@ public sealed class SsoSignInCommandHandler : IRequestHandler<SsoSignInCommand, 
     private readonly IRefreshTokenService _refreshTokens;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IServiceProvider _services;
 
     public SsoSignInCommandHandler(
         ISsoUserLookup ssoUsers,
@@ -54,7 +56,8 @@ public sealed class SsoSignInCommandHandler : IRequestHandler<SsoSignInCommand, 
         IJwtTokenGenerator tokenGenerator,
         IRefreshTokenService refreshTokens,
         IPasswordHasher passwordHasher,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IServiceProvider services)
     {
         _ssoUsers = ssoUsers;
         _users = users;
@@ -63,6 +66,7 @@ public sealed class SsoSignInCommandHandler : IRequestHandler<SsoSignInCommand, 
         _refreshTokens = refreshTokens;
         _passwordHasher = passwordHasher;
         _unitOfWork = unitOfWork;
+        _services = services;
     }
 
     public async Task<Result<AuthResponseDto>> Handle(
@@ -118,6 +122,14 @@ public sealed class SsoSignInCommandHandler : IRequestHandler<SsoSignInCommand, 
             {
                 return Result.Failure<AuthResponseDto>(AppErrors.Conflict(
                     "An account with this email already exists. Sign in with your password to link it."));
+            }
+
+            var (maxUsers, _) = await PlanLimits.ResolveAsync(_services, cancellationToken);
+            var activeUsers = (await _users.GetAllAsync(cancellationToken)).Count(x => x.IsActive);
+            if (activeUsers >= maxUsers)
+            {
+                return Result.Failure<AuthResponseDto>(AppErrors.Conflict(
+                    $"SSO provisioning would exceed the plan limit of {maxUsers} active users."));
             }
 
             // SSO users have no local password; store an unguessable hash so

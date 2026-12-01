@@ -22,7 +22,9 @@ public sealed class AuditBehavior<TRequest, TResponse> : IPipelineBehavior<TRequ
         "RevokeTokenCommand",
         "ForgotPasswordCommand",
         "ResetPasswordCommand",
-        "VerifyEmailCommand"
+        "VerifyEmailCommand",
+        // Already written explicitly by the handler with a pseudonymised actor.
+        "AnonymizeUserCommand"
     };
 
     private readonly IAuditWriter _audit;

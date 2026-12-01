@@ -21,7 +21,9 @@ public sealed class AuditWriter : IAuditWriter
         {
             TenantId = record.TenantId ?? _currentUser.TenantId ?? Guid.Empty,
             ActorUserId = _currentUser.UserId,
-            Actor = _currentUser.Email ?? _currentUser.UserId?.ToString() ?? "System",
+            // Store a stable pseudonym, never an email: emails in the append-only
+            // audit log survive anonymisation and leak erased identities.
+            Actor = _currentUser.UserId?.ToString() ?? "System",
             Action = record.Action,
             EntityType = record.EntityType,
             EntityId = record.EntityId,

@@ -78,19 +78,25 @@ public static class WebhookUrlValidator
         var bytes = address.GetAddressBytes();
         if (bytes.Length == 16)
         {
+            // Unspecified ::/128
+            if (bytes.All(b => b == 0)) return false;
+            // Multicast ff00::/8
+            if (bytes[0] == 0xFF) return false;
             // IPv6 unique-local fc00::/7 and link-local fe80::/10.
             if ((bytes[0] & 0xFE) == 0xFC) return false;
             if (bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80) return false;
+            // Documentation 2001:db8::/32 - not routable/public.
+            if (bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x0D && bytes[3] == 0xB8) return false;
         }
         else if (bytes.Length == 4)
         {
             if (bytes[0] == 0 || bytes[0] == 10 || bytes[0] == 127 ||
                 bytes[0] >= 224) return false;
-            if (bytes[0] == 100 && (bytes[1] & 0xC0) == 64) return false;
+            if (bytes[0] == 100 && (bytes[1] & 0xC0) == 64) return false; // CGNAT 100.64.0.0/10
             if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return false;
             if (bytes[0] == 192 && (bytes[1] == 168 || bytes[1] == 0)) return false;
             if (bytes[0] == 169 && bytes[1] == 254) return false;
-            if (bytes[0] == 198 && (bytes[1] == 18 || bytes[1] == 19)) return false;
+            if (bytes[0] == 198 && (bytes[1] == 18 || bytes[1] == 19)) return false; // benchmark
         }
         return true;
     }
