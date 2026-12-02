@@ -11,6 +11,7 @@ public sealed class KioskTransactionConfiguration : IEntityTypeConfiguration<Kio
         b.ToTable("KioskTransactions");
         b.Property(x => x.PhotoDataUrl).HasMaxLength(4_000_000);
         b.Property(x => x.Notes).HasMaxLength(1000);
+        b.Property(x => x.RowVersion).IsRowVersion().IsConcurrencyToken();
         b.HasIndex(x => new { x.TenantId, x.AssetId, x.ReturnedAt });
         b.HasOne<Asset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);

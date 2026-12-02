@@ -62,34 +62,46 @@ public sealed class RegisterCommandHandler : IRequestHandler<RegisterCommand, Re
             return Result.Failure<UserDto>(AppErrors.Unauthorized("An active tenant is required."));
         }
 
+        var tenantId = _currentUser.TenantId.Value;
         var (maxUsers, _) = await PlanLimits.ResolveAsync(_services, cancellationToken);
-        var activeUsers = (await _users.GetAllAsync(cancellationToken)).Count(user => user.IsActive);
-        if (activeUsers >= maxUsers)
-        {
-            return Result.Failure<UserDto>(AppErrors.Conflict("Plan limit reached"));
-        }
-
         var email = request.Email.Trim().ToLowerInvariant();
 
-        if (await _users.EmailExistsGloballyAsync(email, cancellationToken))
+        var transaction = await _unitOfWork.BeginTransactionAsync(cancellationToken);
+        try
         {
-            return Result.Failure<UserDto>(AppErrors.Conflict("An account with this email already exists."));
+            await _unitOfWork.AcquireAdvisoryLockAsync($"tenant:{tenantId}:max-users", cancellationToken);
+
+            var activeUsers = (await _users.GetAllAsync(cancellationToken)).Count(user => user.IsActive);
+            if (activeUsers >= maxUsers)
+            {
+                return Result.Failure<UserDto>(AppErrors.Conflict("Plan limit reached"));
+            }
+
+            if (await _users.EmailExistsGloballyAsync(email, cancellationToken))
+            {
+                return Result.Failure<UserDto>(AppErrors.Conflict("An account with this email already exists."));
+            }
+
+            var user = new User
+            {
+                FullName = request.FullName.Trim(),
+                Email = email,
+                PasswordHash = _passwordHasher.Hash(request.Password),
+                Role = request.Role,
+                Department = string.IsNullOrWhiteSpace(request.Department) ? null : request.Department.Trim(),
+                TenantId = tenantId
+            };
+
+            await _users.AddAsync(user, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            if (transaction.IsOwner) await transaction.CommitAsync(cancellationToken);
+
+            // Never hand the inviter a session belonging to the invited user.
+            return Result.Success(UserDto.FromEntity(user));
         }
-
-        var user = new User
+        finally
         {
-            FullName = request.FullName.Trim(),
-            Email = email,
-            PasswordHash = _passwordHasher.Hash(request.Password),
-            Role = request.Role,
-            Department = string.IsNullOrWhiteSpace(request.Department) ? null : request.Department.Trim(),
-            TenantId = _currentUser.TenantId.Value
-        };
-
-        await _users.AddAsync(user, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-        // Never hand the inviter a session belonging to the invited user.
-        return Result.Success(UserDto.FromEntity(user));
+            await transaction.DisposeAsync();
+        }
     }
 }

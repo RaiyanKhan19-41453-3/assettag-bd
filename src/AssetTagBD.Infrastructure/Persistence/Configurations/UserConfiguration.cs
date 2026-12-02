@@ -47,6 +47,8 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.CreatedAt)
             .IsRequired();
 
+        builder.Property(u => u.RowVersion).IsRowVersion().IsConcurrencyToken();
+
         // A user who has ever been involved in an assignment or maintenance
         // ticket must not be deletable accidentally - keep an audit trail.
         builder.HasMany(u => u.AssignedAssets)

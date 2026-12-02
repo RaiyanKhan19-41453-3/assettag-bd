@@ -47,6 +47,9 @@ public class User : BaseEntity
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>Concurrency token for last-admin/active/role invariants under races.</summary>
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
+
     // Navigation properties
     public Tenant Tenant { get; set; } = null!;
 

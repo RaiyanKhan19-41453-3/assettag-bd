@@ -125,29 +125,48 @@ public sealed class SsoSignInCommandHandler : IRequestHandler<SsoSignInCommand, 
             }
 
             var (maxUsers, _) = await PlanLimits.ResolveAsync(_services, cancellationToken);
-            var activeUsers = (await _users.GetAllAsync(cancellationToken)).Count(x => x.IsActive);
-            if (activeUsers >= maxUsers)
+
+            // Serialize SSO provisioning quota per tenant.
+            var transaction = await _unitOfWork.BeginTransactionAsync(cancellationToken);
+            try
             {
-                return Result.Failure<AuthResponseDto>(AppErrors.Conflict(
-                    $"SSO provisioning would exceed the plan limit of {maxUsers} active users."));
+                await _unitOfWork.AcquireAdvisoryLockAsync($"tenant:{tenant.Id}:max-users", cancellationToken);
+
+                if (await _users.EmailExistsGloballyAsync(email, cancellationToken))
+                {
+                    return Result.Failure<AuthResponseDto>(AppErrors.Conflict(
+                        "An account with this email already exists. Sign in with your password to link it."));
+                }
+
+                var activeUsers = (await _users.GetAllAsync(cancellationToken)).Count(x => x.IsActive);
+                if (activeUsers >= maxUsers)
+                {
+                    return Result.Failure<AuthResponseDto>(AppErrors.Conflict(
+                        $"SSO provisioning would exceed the plan limit of {maxUsers} active users."));
+                }
+
+                // SSO users have no local password; store an unguessable hash so
+                // password login can never succeed for them.
+                var unusedPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
+                user = new User
+                {
+                    FullName = string.IsNullOrWhiteSpace(request.FullName) ? email : request.FullName.Trim(),
+                    Email = email,
+                    PasswordHash = _passwordHasher.Hash(unusedPassword),
+                    Role = UserRole.Employee,
+                    TenantId = tenant.Id,
+                    SsoProvider = ProviderName,
+                    SsoSubject = request.Subject.Trim()
+                };
+
+                await _users.AddAsync(user, cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                if (transaction.IsOwner) await transaction.CommitAsync(cancellationToken);
             }
-
-            // SSO users have no local password; store an unguessable hash so
-            // password login can never succeed for them.
-            var unusedPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
-            user = new User
+            finally
             {
-                FullName = string.IsNullOrWhiteSpace(request.FullName) ? email : request.FullName.Trim(),
-                Email = email,
-                PasswordHash = _passwordHasher.Hash(unusedPassword),
-                Role = UserRole.Employee,
-                TenantId = tenant.Id,
-                SsoProvider = ProviderName,
-                SsoSubject = request.Subject.Trim()
-            };
-
-            await _users.AddAsync(user, cancellationToken);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+                await transaction.DisposeAsync();
+            }
         }
         else
         {

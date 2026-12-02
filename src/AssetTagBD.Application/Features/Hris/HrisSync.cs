@@ -103,6 +103,10 @@ public sealed class HrisSyncCommandHandler
         var (maxUsers, _) = await PlanLimits.ResolveAsync(_services, cancellationToken);
         var activeUsers = tenantUsers.Count(x => x.IsActive);
         var created = 0;
+
+        // Serialize user quota + last-admin invariants across HRIS syncs/users.
+        await _unitOfWork.AcquireAdvisoryLockAsync($"tenant:{tenantId}:max-users", cancellationToken);
+        await _unitOfWork.AcquireAdvisoryLockAsync($"tenant:{tenantId}:superadmins", cancellationToken);
         var updated = 0;
         var deactivated = 0;
         var skipped = 0;

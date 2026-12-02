@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using AssetTagBD.Application.Common.Interfaces;
 using AssetTagBD.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -212,6 +214,32 @@ public sealed class AppDbContext : DbContext, IUnitOfWork
             onDispose: () => _currentTransaction = null);
         return _currentTransaction;
     }
+
+    public async Task AcquireAdvisoryLockAsync(string key, CancellationToken cancellationToken = default)
+    {
+        if (_currentTransaction is null)
+            throw new InvalidOperationException("AcquireAdvisoryLockAsync requires an active transaction.");
+
+        // Stable 32+32-bit key from SHA-256; PostgreSQL pg_advisory_xact_lock(int, int).
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
+        var k1 = BitConverter.ToInt32(hash, 0);
+        var k2 = BitConverter.ToInt32(hash, 4);
+        await Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock({k1}, {k2})", cancellationToken);
+    }
+
+    public bool IsSerializationFailure(Exception exception)
+    {
+        // Avoid leaking Npgsql types to Application. PostgreSQL serialization/deadlock
+        // SQLSTATEs are exposed via exception.ToString()/InnerException.ToString().
+        var text = exception + " " + exception.InnerException;
+        return exception is DbUpdateConcurrencyException ||
+               text.Contains("40001", StringComparison.Ordinal) || // serialization_failure
+               text.Contains("40P01", StringComparison.Ordinal) || // deadlock_detected
+               text.Contains("23505", StringComparison.Ordinal);   // unique_violation
+    }
+
+    public void ClearTrackedChanges() => ChangeTracker.Clear();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

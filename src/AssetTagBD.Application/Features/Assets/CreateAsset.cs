@@ -94,77 +94,92 @@ public sealed class CreateAssetCommandHandler : IRequestHandler<CreateAssetComma
             return Result.Failure<AssetDto>(AppErrors.Unauthorized("An active tenant is required."));
         }
 
+        var tenantId = _currentUser.TenantId.Value;
         var (_, maxAssets) = await PlanLimits.ResolveAsync(_services, cancellationToken);
-        if (await _assets.CountAllAsync(cancellationToken) >= maxAssets)
+
+        // Serialize MaxAssets quota checks per tenant so two concurrent creates
+        // cannot both pass the count check and exceed the plan.
+        var transaction = await _unitOfWork.BeginTransactionAsync(cancellationToken);
+        try
         {
-            return Result.Failure<AssetDto>(AppErrors.Conflict("Plan limit reached"));
+            await _unitOfWork.AcquireAdvisoryLockAsync($"tenant:{tenantId}:max-assets", cancellationToken);
+
+            if (await _assets.CountAllAsync(cancellationToken) >= maxAssets)
+            {
+                return Result.Failure<AssetDto>(AppErrors.Conflict("Plan limit reached"));
+            }
+
+            var assetTag = string.IsNullOrWhiteSpace(request.AssetTag)
+                ? await _tagGenerator.GenerateAsync(request.Category, cancellationToken)
+                : request.AssetTag.Trim().ToUpperInvariant();
+
+            if (await _assets.TagExistsAsync(assetTag, cancellationToken))
+            {
+                return Result.Failure<AssetDto>(AppErrors.Conflict($"Asset tag '{assetTag}' is already in use."));
+            }
+
+            if (request.LocationId.HasValue &&
+                await _locations.GetByIdAsync(request.LocationId.Value, cancellationToken) is null)
+            {
+                return Result.Failure<AssetDto>(AppErrors.NotFound("Location", request.LocationId.Value));
+            }
+            if (request.DepartmentId.HasValue &&
+                await _departments.GetByIdAsync(request.DepartmentId.Value, cancellationToken) is null)
+            {
+                return Result.Failure<AssetDto>(AppErrors.NotFound("Department", request.DepartmentId.Value));
+            }
+            if (request.VendorId.HasValue &&
+                await _vendors.GetByIdAsync(request.VendorId.Value, cancellationToken) is null)
+            {
+                return Result.Failure<AssetDto>(AppErrors.NotFound("Vendor", request.VendorId.Value));
+            }
+
+            var asset = new Asset
+            {
+                AssetTag = assetTag,
+                Name = request.Name.Trim(),
+                Category = request.Category,
+                SerialNumber = string.IsNullOrWhiteSpace(request.SerialNumber) ? null : request.SerialNumber.Trim(),
+                PurchaseDate = request.PurchaseDate.AsUtc(),
+                WarrantyExpiryDate = request.WarrantyExpiryDate.AsUtc(),
+                Status = AssetStatus.Available,
+                PurchaseCost = request.PurchaseCost,
+                VendorId = request.VendorId,
+                LocationId = request.LocationId,
+                DepartmentId = request.DepartmentId,
+                Barcode = string.IsNullOrWhiteSpace(request.Barcode) ? null : request.Barcode.Trim(),
+                UsefulLifeMonths = request.UsefulLifeMonths,
+                TenantId = tenantId
+            };
+
+            await _assets.AddAsync(asset, cancellationToken);
+
+            var (builtCustomValues, customValueError) = await AssetCustomFieldWriter.ValidateAndBuildAsync(
+                _customFields, asset.Category, asset.Id, asset.TenantId,
+                request.CustomFieldValues, cancellationToken);
+            if (customValueError is not null)
+            {
+                return Result.Failure<AssetDto>(AppErrors.BadRequest(customValueError));
+            }
+            if (builtCustomValues.Count > 0)
+            {
+                await _customFields.ReplaceValuesAsync(asset.Id, builtCustomValues, cancellationToken);
+            }
+
+            await _outbox.EnqueueAsync("webhook:AssetCreated", new { asset.Id, asset.AssetTag }, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            if (transaction.IsOwner) await transaction.CommitAsync(cancellationToken);
+
+            var qrCode = _qrCodeService.GenerateQrCodeBase64(asset.AssetTag);
+            var customValues = request.CustomFieldValues is null
+                ? null
+                : await AssetDto.ReadCustomValuesAsync(_customFields, asset.Id, cancellationToken);
+
+            return Result.Success(AssetDto.FromEntity(asset, qrCode, customValues));
         }
-
-        var assetTag = string.IsNullOrWhiteSpace(request.AssetTag)
-            ? await _tagGenerator.GenerateAsync(request.Category, cancellationToken)
-            : request.AssetTag.Trim().ToUpperInvariant();
-
-        if (await _assets.TagExistsAsync(assetTag, cancellationToken))
+        finally
         {
-            return Result.Failure<AssetDto>(AppErrors.Conflict($"Asset tag '{assetTag}' is already in use."));
+            await transaction.DisposeAsync();
         }
-
-        if (request.LocationId.HasValue &&
-            await _locations.GetByIdAsync(request.LocationId.Value, cancellationToken) is null)
-        {
-            return Result.Failure<AssetDto>(AppErrors.NotFound("Location", request.LocationId.Value));
-        }
-        if (request.DepartmentId.HasValue &&
-            await _departments.GetByIdAsync(request.DepartmentId.Value, cancellationToken) is null)
-        {
-            return Result.Failure<AssetDto>(AppErrors.NotFound("Department", request.DepartmentId.Value));
-        }
-        if (request.VendorId.HasValue &&
-            await _vendors.GetByIdAsync(request.VendorId.Value, cancellationToken) is null)
-        {
-            return Result.Failure<AssetDto>(AppErrors.NotFound("Vendor", request.VendorId.Value));
-        }
-
-        var asset = new Asset
-        {
-            AssetTag = assetTag,
-            Name = request.Name.Trim(),
-            Category = request.Category,
-            SerialNumber = string.IsNullOrWhiteSpace(request.SerialNumber) ? null : request.SerialNumber.Trim(),
-            PurchaseDate = request.PurchaseDate.AsUtc(),
-            WarrantyExpiryDate = request.WarrantyExpiryDate.AsUtc(),
-            Status = AssetStatus.Available,
-            PurchaseCost = request.PurchaseCost,
-            VendorId = request.VendorId,
-            LocationId = request.LocationId,
-            DepartmentId = request.DepartmentId,
-            Barcode = string.IsNullOrWhiteSpace(request.Barcode) ? null : request.Barcode.Trim(),
-            UsefulLifeMonths = request.UsefulLifeMonths,
-            TenantId = _currentUser.TenantId.Value
-        };
-
-        await _assets.AddAsync(asset, cancellationToken);
-
-        var (builtCustomValues, customValueError) = await AssetCustomFieldWriter.ValidateAndBuildAsync(
-            _customFields, asset.Category, asset.Id, asset.TenantId,
-            request.CustomFieldValues, cancellationToken);
-        if (customValueError is not null)
-        {
-            return Result.Failure<AssetDto>(AppErrors.BadRequest(customValueError));
-        }
-        if (builtCustomValues.Count > 0)
-        {
-            await _customFields.ReplaceValuesAsync(asset.Id, builtCustomValues, cancellationToken);
-        }
-
-        await _outbox.EnqueueAsync("webhook:AssetCreated", new { asset.Id, asset.AssetTag }, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-        var qrCode = _qrCodeService.GenerateQrCodeBase64(asset.AssetTag);
-        var customValues = request.CustomFieldValues is null
-            ? null
-            : await AssetDto.ReadCustomValuesAsync(_customFields, asset.Id, cancellationToken);
-
-        return Result.Success(AssetDto.FromEntity(asset, qrCode, customValues));
     }
 }

@@ -91,6 +91,19 @@ public sealed class AssignAssetCommandHandler : IRequestHandler<AssignAssetComma
                 AppErrors.Conflict("An inactive user cannot be assigned an asset."));
         }
 
+        // Re-read assignee under a per-user advisory lock; verify still active employee.
+        if (_unitOfWork.CurrentTransaction is null)
+        {
+            return Result.Failure<AssignmentDto>(
+                AppErrors.Conflict("Assignment requires an active transaction."));
+        }
+        await _unitOfWork.AcquireAdvisoryLockAsync($"tenant:{asset.TenantId}:user:{assignee.Id}:active", cancellationToken);
+        assignee = await _users.GetByIdAsync(request.AssignedToUserId, cancellationToken) ?? assignee;
+        if (assignee.Role != UserRole.Employee || !assignee.IsActive)
+        {
+            return Result.Failure<AssignmentDto>(AppErrors.Conflict("An inactive user cannot be assigned an asset."));
+        }
+
         var assigner = await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken);
         if (assigner is null)
         {

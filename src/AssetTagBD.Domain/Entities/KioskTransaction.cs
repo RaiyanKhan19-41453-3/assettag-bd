@@ -14,4 +14,5 @@ public sealed class KioskTransaction : BaseEntity
     public string? Notes { get; set; }
     public DateTime CheckedOutAt { get; set; } = DateTime.UtcNow;
     public DateTime? ReturnedAt { get; set; }
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
 }

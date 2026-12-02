@@ -73,6 +73,10 @@ public sealed class DeactivateUserCommandHandler : IRequestHandler<DeactivateUse
 
         if (!user.IsActive) return Result.Success(UserDto.FromEntity(user));
 
+        // Serialize last-admin invariant per tenant and re-check inside the lock.
+        await _unitOfWork.AcquireAdvisoryLockAsync($"tenant:{user.TenantId}:superadmins", cancellationToken);
+        await _unitOfWork.AcquireAdvisoryLockAsync($"tenant:{user.TenantId}:user:{user.Id}:active", cancellationToken);
+        user = await _users.GetByIdAsync(request.Id, cancellationToken) ?? user;
         if (user.Role == UserRole.SuperAdmin &&
             !await UserLifecycleRules.HasOtherActiveSuperAdminAsync(
                 _users, user.Id, cancellationToken))
@@ -114,20 +118,36 @@ public sealed class ReactivateUserCommandHandler : IRequestHandler<ReactivateUse
         if (user.IsActive) return Result.Success(UserDto.FromEntity(user));
 
         var (maxUsers, _) = await PlanLimits.ResolveAsync(_services, cancellationToken);
-        var activeUsers = (await _users.GetAllAsync(cancellationToken)).Count(x => x.IsActive);
-        if (activeUsers >= maxUsers)
+        var transaction = await _unitOfWork.BeginTransactionAsync(cancellationToken);
+        try
         {
-            return Result.Failure<UserDto>(AppErrors.Conflict(
-                $"Reactivating this user would exceed the plan limit of {maxUsers} active users."));
+            await _unitOfWork.AcquireAdvisoryLockAsync($"tenant:{user.TenantId}:max-users", cancellationToken);
+
+            // Re-read inside the lock; the preliminary check is not authoritative.
+            user = await _users.GetByIdAsync(request.Id, cancellationToken)
+                   ?? throw new InvalidOperationException("User disappeared.");
+            if (user.IsActive) return Result.Success(UserDto.FromEntity(user));
+
+            var activeUsers = (await _users.GetAllAsync(cancellationToken)).Count(x => x.IsActive);
+            if (activeUsers >= maxUsers)
+            {
+                return Result.Failure<UserDto>(AppErrors.Conflict(
+                    $"Reactivating this user would exceed the plan limit of {maxUsers} active users."));
+            }
+
+            user.IsActive = true;
+            user.DeactivatedAt = null;
+            user.TokenVersion++;
+            _users.Update(user);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            if (transaction.IsOwner) await transaction.CommitAsync(cancellationToken);
+
+            return Result.Success(UserDto.FromEntity(user));
         }
-
-        user.IsActive = true;
-        user.DeactivatedAt = null;
-        user.TokenVersion++;
-        _users.Update(user);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return Result.Success(UserDto.FromEntity(user));
+        finally
+        {
+            await transaction.DisposeAsync();
+        }
     }
 }
 
@@ -159,12 +179,17 @@ public sealed class ChangeUserRoleCommandHandler : IRequestHandler<ChangeUserRol
             return Result.Failure<UserDto>(AppErrors.Conflict("You cannot demote yourself."));
         }
 
-        if (user.Role == UserRole.SuperAdmin && user.IsActive &&
-            !await UserLifecycleRules.HasOtherActiveSuperAdminAsync(
-                _users, user.Id, cancellationToken))
+        if (user.Role == UserRole.SuperAdmin && user.IsActive)
         {
-            return Result.Failure<UserDto>(AppErrors.Conflict(
-                "Cannot demote the last active SuperAdmin."));
+            await _unitOfWork.AcquireAdvisoryLockAsync($"tenant:{user.TenantId}:superadmins", cancellationToken);
+            user = await _users.GetByIdAsync(request.Id, cancellationToken) ?? user;
+            if (user.Role == UserRole.SuperAdmin && user.IsActive &&
+                !await UserLifecycleRules.HasOtherActiveSuperAdminAsync(
+                    _users, user.Id, cancellationToken))
+            {
+                return Result.Failure<UserDto>(AppErrors.Conflict(
+                    "Cannot demote the last active SuperAdmin."));
+            }
         }
 
         user.Role = request.Role;

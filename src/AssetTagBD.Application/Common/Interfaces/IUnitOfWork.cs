@@ -23,4 +23,14 @@ public interface IUnitOfWork
     IWorkTransaction? CurrentTransaction { get; }
 
     Task<IWorkTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Acquire a PostgreSQL transaction-scoped advisory lock.
+    /// Call only inside an active transaction. Released automatically at commit/rollback.</summary>
+    Task AcquireAdvisoryLockAsync(string key, CancellationToken cancellationToken = default);
+
+    /// <summary>True for transient serialization/deadlock/unique conflicts worth retrying the whole command.</summary>
+    bool IsSerializationFailure(Exception exception);
+
+    /// <summary>Clear tracked changes before retrying a failed transaction.</summary>
+    void ClearTrackedChanges();
 }

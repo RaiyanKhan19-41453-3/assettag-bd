@@ -43,66 +43,76 @@ public sealed class AuditBehavior<TRequest, TResponse> : IPipelineBehavior<TRequ
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
-        // One transaction for the command's changes AND its audit entry. A
-        // handler that opens its own transaction joins this one instead of
-        // nesting (which Npgsql does not support).
         var isCommand = typeof(TRequest).Name.EndsWith("Command", StringComparison.Ordinal);
-        var ownsTransaction = isCommand && _unitOfWork.CurrentTransaction is null;
-        var transaction = ownsTransaction
-            ? await _unitOfWork.BeginTransactionAsync(cancellationToken)
-            : null;
 
-        try
+        // Retry serialization/deadlock/unique conflicts only when this pipeline
+        // owns the transaction; nested joins must not commit/rollback outer work.
+        const int maxAttempts = 3;
+        for (var attempt = 1; ; attempt++)
         {
-            var response = await next();
+            var ownsTransaction = isCommand && _unitOfWork.CurrentTransaction is null;
+            var transaction = ownsTransaction
+                ? await _unitOfWork.BeginTransactionAsync(cancellationToken)
+                : null;
 
-            // Expected failures are NOT rolled back here: some commands (refresh
-            // token replay) deliberately write security containment records while
-            // returning a failure result. Individual handlers own rollback when needed.
-            var name = typeof(TRequest).Name;
-            var shouldAudit = name.EndsWith("Command", StringComparison.Ordinal) &&
-                              !ExcludedCommands.Contains(name) &&
-                              response is not IResultMarker { IsSuccess: false };
+            try
+            {
+                var response = await next();
 
-            if (shouldAudit)
-            {
-                var properties = typeof(TRequest).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-                var entityId = FindEntityId(properties, request) ?? FindResponseEntityId(response);
-                var action = name[..^"Command".Length];
-                await _audit.RecordAsync(new AuditRecord(
-                    Action: action,
-                    EntityType: EntityTypeFrom(action),
-                    EntityId: entityId,
-                    Details: BuildDetails(properties, request)),
-                    cancellationToken);
-            }
+                // Expected failures are NOT rolled back here: some commands (refresh
+                // token replay) deliberately write security containment records while
+                // returning a failure result. Individual handlers own rollback when needed.
+                var name = typeof(TRequest).Name;
+                var shouldAudit = name.EndsWith("Command", StringComparison.Ordinal) &&
+                                  !ExcludedCommands.Contains(name) &&
+                                  response is not IResultMarker { IsSuccess: false };
 
-            if (ownsTransaction && transaction is not null)
-            {
-                await transaction.CommitAsync(cancellationToken);
-            }
-            return response;
-        }
-        catch
-        {
-            if (ownsTransaction && transaction is not null)
-            {
-                try
+                if (shouldAudit)
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    var properties = typeof(TRequest).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+                    var entityId = FindEntityId(properties, request) ?? FindResponseEntityId(response);
+                    var action = name[..^"Command".Length];
+                    await _audit.RecordAsync(new AuditRecord(
+                        Action: action,
+                        EntityType: EntityTypeFrom(action),
+                        EntityId: entityId,
+                        Details: BuildDetails(properties, request)),
+                        cancellationToken);
                 }
-                catch
+
+                if (ownsTransaction && transaction is not null)
                 {
-                    // Never mask the original handler failure with a rollback error.
+                    await transaction.CommitAsync(cancellationToken);
                 }
+                return response;
             }
-            throw;
-        }
-        finally
-        {
-            if (ownsTransaction && transaction is not null)
+            catch (Exception ex) when (ownsTransaction && attempt < maxAttempts &&
+                                       _unitOfWork.IsSerializationFailure(ex))
             {
-                await transaction.DisposeAsync();
+                if (transaction is not null)
+                {
+                    try { await transaction.RollbackAsync(cancellationToken); } catch { }
+                    try { await transaction.DisposeAsync(); } catch { }
+                }
+                _unitOfWork.ClearTrackedChanges();
+                continue;
+            }
+            catch
+            {
+                if (ownsTransaction && transaction is not null)
+                {
+                    try { await transaction.RollbackAsync(cancellationToken); } catch { }
+                    try { await transaction.DisposeAsync(); } catch { }
+                }
+                throw;
+            }
+            finally
+            {
+                // Dispose is idempotent-ish here; catches swallow disposal errors.
+                if (ownsTransaction && transaction is not null)
+                {
+                    try { await transaction.DisposeAsync(); } catch { }
+                }
             }
         }
     }

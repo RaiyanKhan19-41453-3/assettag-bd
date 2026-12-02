@@ -674,6 +674,9 @@ public sealed class ExpansionWorker : BackgroundService
                     request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
                     request.Headers.Add("X-AssetTagBD-Event", eventType);
                     request.Headers.Add("X-AssetTagBD-Signature", signature);
+                    // Receivers should dedupe retries by this stable idempotency key.
+                    request.Headers.Add("X-AssetTagBD-Idempotency-Key", $"{message.Id}:{target.Id}");
+                    request.Headers.Add("X-AssetTagBD-Delivery-Id", claim.Id.ToString());
                     using var response = await http.SendAsync(request, cancellationToken);
                     claim.StatusCode = (int)response.StatusCode;
                     claim.Success = response.IsSuccessStatusCode;

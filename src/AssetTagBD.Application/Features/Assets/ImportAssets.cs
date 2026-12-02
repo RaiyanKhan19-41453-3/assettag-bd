@@ -153,6 +153,8 @@ public sealed class ImportAssetsCommandHandler : IRequestHandler<ImportAssetsCom
         }
 
         var (_, maxAssets) = await PlanLimits.ResolveAsync(_services, cancellationToken);
+        // Serialize MaxAssets quota per tenant; recount inside the lock.
+        await _unitOfWork.AcquireAdvisoryLockAsync($"tenant:{_currentUser.TenantId.Value}:max-assets", cancellationToken);
         if (await _assets.CountAllAsync(cancellationToken) + validAssets.Count > maxAssets)
         {
             return Result.Failure<ImportAssetsResult>(AppErrors.Conflict(
