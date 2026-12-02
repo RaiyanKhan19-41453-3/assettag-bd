@@ -13,11 +13,15 @@
 
 ## Preview
 
+Real screenshots captured from the Dockerized app with seeded sample data (`SEED_SAMPLE_DATA=true`); not production data.
+
 | Dashboard | Asset register | QR scanner |
 |---|---|---|
-| <img src="docs/screenshots/dashboard.svg" alt="Dashboard" width="300"> | <img src="docs/screenshots/assets.svg" alt="Asset register" width="300"> | <img src="docs/screenshots/scanner.svg" alt="QR scanner" width="300"> |
+| <img src="docs/screenshots/dashboard.png" alt="Dashboard" width="300"> | <img src="docs/screenshots/assets.png" alt="Asset register" width="300"> | <img src="docs/screenshots/scanner.png" alt="QR scanner" width="300"> |
 
-<sub>Preview placeholders — replace `docs/screenshots/*.svg` with real captures from your running instance.</sub>
+| Kiosk checkout | Admin settings |
+|---|---|
+| <img src="docs/screenshots/kiosk.png" alt="Kiosk checkout" width="300"> | <img src="docs/screenshots/admin-settings.png" alt="Admin settings" width="300"> |
 
 ## Highlights
 
